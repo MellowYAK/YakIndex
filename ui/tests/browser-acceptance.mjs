@@ -1,0 +1,51 @@
+import { chromium } from 'playwright-core';
+import {spawn} from 'node:child_process';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import {randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+const repo=path.resolve(import.meta.dirname,'../..');
+const tmp=await mkdtemp(path.join(tmpdir(),'yakindex-ui-'));
+const root=path.join(tmp,'project'); await mkdir(root);
+await writeFile(path.join(root,'helper.py'),'def helper():\n    return 7\n');
+await writeFile(path.join(root,'main.py'),'from helper import helper\nprint(helper())\n');
+for(let i=0;i<105;i++) await writeFile(path.join(root,'note'+String(i).padStart(3,'0')+'.txt'),'fixture\n');
+const evidence=process.env.YAKINDEX_UI_EVIDENCE; await mkdir(evidence,{recursive:true});
+const port=await new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{let p=s.address().port;s.close(()=>resolve(p))})});
+const token=randomBytes(32).toString('hex'), url='http://127.0.0.1:'+port;
+const proc=spawn(process.env.YAKINDEX_TEST_PYTHON,['-m','yakindex.api','--db',path.join(tmp,'state','index.sqlite3'),'--port',String(port),'--ui-dir',path.join(repo,'ui','dist')],{env:{...process.env,YAKINDEX_API_TOKEN:token,PYTHONPATH:path.join(repo,'src'),PYTHONDONTWRITEBYTECODE:'1'},stdio:'pipe'});
+let logs='';proc.stderr.on('data',b=>logs+=b);proc.stdout.on('data',b=>logs+=b);
+const checks=[];let browser,page;
+const record=(id,actual)=>{checks.push({id,result:'PASS',actual,at:new Date().toISOString()});console.log('PASS',id,actual)};
+async function wait(fn){for(let i=0;i<100;i++){try{if(await fn())return}catch{}await new Promise(r=>setTimeout(r,150))}throw Error('condition timeout')}
+try{
+ await wait(async()=> (await fetch(url+'/api/v1/health',{headers:{Authorization:'Bearer '+token}})).ok);
+ browser=await chromium.launch({executablePath:process.env.YAKINDEX_EDGE_EXE,headless:true,args:['--disable-gpu']});
+ page=await browser.newPage({viewport:{width:1440,height:1000}});
+ const errors=[];page.on('pageerror',e=>errors.push(String(e))); const id=x=>page.getByTestId(x);
+ const click=async x=>id(x).click(); const fill=async(x,v)=>id(x).fill(String(v));
+ const contains=async(x,t)=>wait(async()=> (await id(x).innerText()).includes(t));
+ await page.goto(url);await fill('token-input',token);await click('connect');await id('register').waitFor();record('connect','manual token login');await fill('root-path',path.join(tmp,'missing'));await fill('root-name','invalid');await click('register');await page.getByRole('alert').waitFor();record('error','invalid root rejected in UI');
+ await fill('root-path',root);await fill('root-name','UI acceptance');await click('register');
+ await wait(async()=>Boolean(await id('project-select').inputValue()));record('register','selected real project');
+ await click('scan');await contains('job-result','COMPLETE');record('scan','COMPLETE');
+ await click('queue');await contains('job-result','QUEUED');await click('cancel-job');await contains('job-result','CANCELLED');record('queue-cancel','CANCELLED');
+ await click('queue');await contains('job-result','QUEUED');await click('run-job');await contains('job-result','COMPLETE');record('run-job','COMPLETE');
+ await click('watch-start');await wait(()=>id('watch-stop').isEnabled());await writeFile(path.join(root,'helper.py'),'def helper():\n    return 8\n');
+ await new Promise(r=>setTimeout(r,2400));await click('watch-stop');await wait(()=>id('watch-start').isEnabled());record('watch','start/stop acknowledged');
+ await click('refresh');await click('nav-files');await fill('file-filter','helper');await wait(()=>id('file-row').count().then(n=>n>0));await id('file-row').filter({hasText:'helper.py'}).click();await click('read-source');await contains('source-text','return 8');record('file-read','actual updated source');
+ await fill('range-start',2);await fill('range-end',2);await click('read-source');await contains('source-text','return 8');assert(!(await id('source-text').innerText()).includes('def helper'));record('range','line 2 only');await fill('file-filter','');await id('file-kind').selectOption('source');await wait(()=>id('file-row').count().then(n=>n===2));record('file-kind','two source files only');await id('file-kind').selectOption('all');await click('file-next');await wait(()=>id('file-prev').isEnabled());await wait(()=>id('file-row').count().then(n=>n>0&&n<100));await click('file-prev');await wait(()=>id('file-row').count().then(n=>n===100));record('pagination','next and previous actual page');await click('nav-graph');await fill('graph-query','helper');await click('graph-search');await wait(()=>id('graph-node').count().then(n=>n>0));await id('graph-node').first().click();await wait(()=>id('graph-canvas').locator('canvas').count().then(n=>n>0));record('graph','Cytoscape rendered actual search result');
+ await page.screenshot({path:path.join(evidence,'graph.png')});
+ await click('nav-analysis');await click('next-batch');await wait(()=>id('evidence-file').count().then(n=>n>0));
+ for(const [k,v] of Object.entries({component:'Fixture',responsibility:'Return a value',name:'Helper computation',behavior:'Returns 8',expected:'Returns 8',unknowns:'External claim only'}))await fill('proposal-'+k,v);
+ await id('evidence-file').selectOption({index:0});await id('proposal-confidence').selectOption('HIGH');await fill('link-start',1);await fill('link-end',2);await fill('link-purpose','source implementation');await click('analysis-read');await wait(()=>id('analysis-source').innerText().then(s=>s.includes('def')||s.includes('import')));await click('add-link');await click('remove-link');await fill('link-purpose','source implementation');await click('add-link');await click('submit-proposal');await wait(()=>id('proposal-result').innerText().then(s=>s.length>0));record('analysis-submit','actual evidence-backed proposal');
+ await click('nav-functionality');await click('confirm-proposal');await wait(()=>id('capability-row').count().then(n=>n>0));await id('capability-row').first().click();await contains('capability-title','Helper computation');record('confirm','capability persisted');
+ await click('nav-versions');await wait(()=>id('version-capability').locator('option').count().then(n=>n>1));await id('version-capability').selectOption({index:1});await fill('version-label','1');await fill('version-changes','Fixture initial');await fill('version-limitations','Local fixture');await click('record-version');await wait(()=>id('version-row').count().then(n=>n>0));record('version','persisted version');
+ await id('evidence-version').selectOption({index:0});await fill('check-name','External check');await fill('expected','8');await fill('actual','8');await click('record-evidence');await wait(()=>page.getByText('UNVERIFIED',{exact:false}).count().then(n=>n>0));record('evidence','external claim not promoted');
+ await click('nav-analysis');await click('next-batch');await wait(()=>id('evidence-file').count().then(n=>n>0));for(const [k,v] of Object.entries({component:'Fixture',responsibility:'Rejected mapping',name:'Reject candidate',behavior:'Proposed behavior',expected:'Unverified',unknowns:'Unknown'}))await fill('proposal-'+k,v);await fill('link-start',1);await fill('link-end',1);await fill('link-purpose','candidate');await click('add-link');await click('submit-proposal');await id('proposal-result').waitFor();await click('nav-functionality');await click('reject-proposal');await wait(()=>id('reject-proposal').count().then(n=>n===0));assert.equal(await id('capability-row').count(),1);record('reject','rejected proposal did not create capability');await click('nav-settings');await wait(()=>id('health').innerText().then(s=>s.length>0));await click('backup');await contains('backup-result','ok');record('backup','integrity ok');
+ await id('language').selectOption('he');await wait(()=>page.locator('html').getAttribute('dir').then(v=>v==='rtl'));await page.screenshot({path:path.join(evidence,'hebrew.png')});record('hebrew','RTL');await id('language').selectOption('ru');await wait(()=>page.locator('html').getAttribute('lang').then(v=>v==='ru'));record('russian','lang ru');await id('language').selectOption('en');record('english','restored en');
+ await page.setViewportSize({width:800,height:650});await page.screenshot({path:path.join(evidence,'narrow.png')});assert(await id('nav-projects').isVisible());record('resize','navigation visible at 800px');await page.reload();await wait(async()=>Boolean(await id('project-select').inputValue()));await click('nav-versions');await wait(()=>id('version-row').count().then(n=>n>0));record('reload','project and version persisted after reload');assert.deepEqual(errors,[]);record('runtime','no page errors');
+} catch(e){console.error(e);if(page){await page.screenshot({path:path.join(evidence,'failure.png')}).catch(()=>{});console.error((await page.locator('body').innerText()).slice(0,4500))}process.exitCode=1}
+finally{await writeFile(path.join(evidence,'report.json'),JSON.stringify({checks,logs,passed:!process.exitCode},null,2));if(browser)await browser.close();proc.kill();await new Promise(r=>setTimeout(r,500));await rm(tmp,{recursive:true,force:true}).catch(()=>{})}

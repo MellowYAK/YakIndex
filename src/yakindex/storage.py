@@ -50,7 +50,12 @@ def connect(db):
         if version==4:
             for stmt in LEDGER_SCHEMA.split(";"):
                 if stmt.strip(): c.execute(stmt)
-        elif version!=5:
+            version=5
+        if version==5:
+            c.execute('CREATE TABLE ui_control(control_id TEXT PRIMARY KEY,definition TEXT NOT NULL)')
+            c.execute('CREATE TABLE ui_control_check(control_id TEXT NOT NULL REFERENCES ui_control(control_id),source_sha256 TEXT NOT NULL,artifact_sha256 TEXT NOT NULL,test_date TEXT NOT NULL,result TEXT NOT NULL,actual TEXT NOT NULL,PRIMARY KEY(control_id,source_sha256,artifact_sha256))')
+            c.execute('PRAGMA user_version=6')
+        elif version!=6:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

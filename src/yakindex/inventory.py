@@ -8,7 +8,7 @@ import stat
 import subprocess
 import sys
 
-EXCLUDED_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
+EXCLUDED_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", "dist", "build", "web_static"}
 SECRET_NAMES = {".env", "credentials.json", "secrets.json", "id_rsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc"}
 SECRET_SUFFIXES = {".pem", ".key", ".pfx", ".p12", ".kdbx"}
 

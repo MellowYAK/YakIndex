@@ -8,6 +8,7 @@ Stage 1: DONE | [record](1/VERSIONINFO.md)
 Stage 2: DONE | [record](2/VERSIONINFO.md)
 Stage 3: DONE | [record](3/VERSIONINFO.md)
 Stage 4: DONE | [record](4/VERSIONINFO.md)
-Stages 5-6: NOT_STARTED
+Stage 5: CORE_VERIFIED (advanced coverage partial) | [record](5/VERSIONINFO.md)
+Stage 6: IN_PROGRESS | [record](6/VERSIONINFO.md)
 Publication: base remote only; development LOCAL_ONLY
 Customer acceptance: NOT_ACCEPTED
