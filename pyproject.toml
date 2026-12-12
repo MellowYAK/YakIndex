@@ -2,7 +2,7 @@
 name = "yakindex"
 version = "0.1.0.dev0"
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = ["graphifyy==0.9.129"]
 description = "Local-first project intelligence"
 
 [tool.yakindex]

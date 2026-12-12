@@ -2,6 +2,7 @@
 import sqlite3
 from pathlib import Path
 import os
+from .graph import SCHEMA as GRAPH_SCHEMA
 
 SCHEMA = """
 CREATE TABLE project(id TEXT PRIMARY KEY,name TEXT NOT NULL,repo_identity TEXT,created_at TEXT NOT NULL);
@@ -30,7 +31,11 @@ def connect(db):
         if version==0:
             for stmt in SCHEMA.split(";"):
                 if stmt.strip(): c.execute(stmt)
-        elif version!=1:
+            version=1
+        if version==1:
+            for stmt in GRAPH_SCHEMA.split(";"):
+                if stmt.strip(): c.execute(stmt)
+        elif version!=2:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

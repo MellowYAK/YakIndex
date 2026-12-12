@@ -4,6 +4,7 @@ from collections import Counter
 from .inventory import scan
 from .workspace import now,uid,git_meta,register
 from .storage import connect
+from . import graph
 
 class Service:
     def __init__(self,db):
@@ -75,8 +76,9 @@ class Service:
                 else:
                     save({**prior,"status":"deleted"},prior,"deleted")
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
+            graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             c.commit()
-            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed)}
+            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"graph":graph_result}
         except BaseException:
             c.rollback()
             raise
@@ -90,3 +92,12 @@ class Service:
         root=dict(self.root(rid))
         g=self.conn.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
         return {"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True)))}
+
+    def file_read(self,rid,asset_id,start=1,end=100):
+        if not 1<=start<=end or end-start>=500:raise ValueError("Invalid line range")
+        row=self.conn.execute("SELECT * FROM asset WHERE root_id=? AND id=? AND status='present'",(rid,asset_id)).fetchone()
+        if not row or row["kind"] not in {"source","configuration","document"} or row["size"]>2000000:
+            raise ValueError("Asset unavailable or unsupported")
+        data=graph._checked_bytes(Path(self.root(rid)["path"]).resolve(),dict(row))
+        lines=data.decode("utf-8-sig").splitlines()
+        return {"asset_id":asset_id,"path":row["path"],"sha256":row["sha256"],"revision":row["revision"],"start":start,"end":min(end,len(lines)),"total_lines":len(lines),"text":"\n".join(lines[start-1:end])}
