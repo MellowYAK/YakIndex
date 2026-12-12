@@ -1,11 +1,11 @@
 """Versioned, bounded access facade for CLI, API and MCP."""
 from .service import Service
-from . import semantics,graph,jobs,ledger
+from . import semantics,graph,jobs,ledger,catalog
 from .workspace import uid
 
-READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list"}
-WRITE={"analysis_next","analysis_submit","evidence_record"}
-REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record"}
+READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending"}
+WRITE={"analysis_next","analysis_submit","evidence_record","catalog_submit"}
+REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -72,6 +72,12 @@ class Access:
                     nodes=[json.loads(r[0]) for i in sorted(ids) if (r:=svc.conn.execute("SELECT data FROM graph_node WHERE root_id=? AND id=?",(rid,i)).fetchone())]
                     result={"nodes":nodes,"edges":[json.loads(e["data"]) for e in edges],"graph":graph.status(svc.conn,rid)}
                 elif op=="coverage_record":result=semantics.coverage_record(svc,rid,args["asset_id"],args["sha256"],args["state"],args["note"],args.get("actor","authorized-reviewer"))
+                elif op=="catalog_search":result=catalog.search(svc,rid,args.get("query",""),args.get("category",""),args.get("tag",""),args.get("include_stale",False),args.get("limit",20))
+                elif op=="catalog_plan":result=catalog.plan(svc,rid,args.get("limit",8))
+                elif op=="catalog_get":result=catalog.detail(svc,rid,args["asset_id"],args.get("limit",20))
+                elif op=="catalog_pending":result=catalog.pending(svc,rid,args.get("limit",20))
+                elif op=="catalog_submit":result=catalog.submit(svc,rid,args["basis_revision"],args["items"],args.get("actor","external-client"))
+                elif op=="catalog_review":result=catalog.review(svc,rid,args["annotation_ids"],args["decision"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_plan":result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                 elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                 elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"))

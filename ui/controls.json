@@ -812,5 +812,192 @@
     "capability": "YI-13",
     "expected": "persist review",
     "check": "coverage-review"
+  },
+  {
+    "id": "catalog-query",
+    "screen": "files",
+    "i18n_key": "query",
+    "locator": "data-testid=catalog-query",
+    "handler": "setQuery",
+    "service": "catalog_search",
+    "capability": "YI-13",
+    "expected": "catalog_search",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-category",
+    "screen": "files",
+    "i18n_key": "category",
+    "locator": "data-testid=catalog-category",
+    "handler": "setCategory",
+    "service": "catalog_search",
+    "capability": "YI-13",
+    "expected": "catalog_search",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-tag",
+    "screen": "files",
+    "i18n_key": "tags",
+    "locator": "data-testid=catalog-tag",
+    "handler": "setTag",
+    "service": "catalog_search",
+    "capability": "YI-13",
+    "expected": "catalog_search",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-stale",
+    "screen": "files",
+    "i18n_key": "includeStale",
+    "locator": "data-testid=catalog-stale",
+    "handler": "setStale",
+    "service": "catalog_search",
+    "capability": "YI-13",
+    "expected": "catalog_search",
+    "check": "not_run"
+  },
+  {
+    "id": "catalog-search",
+    "screen": "files",
+    "i18n_key": "query",
+    "locator": "data-testid=catalog-search",
+    "handler": "search",
+    "service": "catalog_search",
+    "capability": "YI-13",
+    "expected": "catalog_search",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-plan",
+    "screen": "files",
+    "i18n_key": "catalogPlan",
+    "locator": "data-testid=catalog-plan",
+    "handler": "load",
+    "service": "catalog_plan",
+    "capability": "YI-13",
+    "expected": "catalog_plan",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-result",
+    "screen": "files",
+    "i18n_key": "details",
+    "locator": "data-testid=catalog-result",
+    "handler": "choose",
+    "service": "catalog_get",
+    "capability": "YI-13",
+    "expected": "catalog_get",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-asset",
+    "screen": "files",
+    "i18n_key": "fileSelect",
+    "locator": "data-testid=catalog-asset",
+    "handler": "setAid",
+    "service": "catalog_plan",
+    "capability": "YI-13",
+    "expected": "catalog_plan",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-draft-category",
+    "screen": "files",
+    "i18n_key": "category",
+    "locator": "data-testid=catalog-draft-category",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-draft-summary",
+    "screen": "files",
+    "i18n_key": "summary",
+    "locator": "data-testid=catalog-draft-summary",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-draft-tags",
+    "screen": "files",
+    "i18n_key": "tags",
+    "locator": "data-testid=catalog-draft-tags",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-draft-aliases",
+    "screen": "files",
+    "i18n_key": "aliases",
+    "locator": "data-testid=catalog-draft-aliases",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-draft-limitations",
+    "screen": "files",
+    "i18n_key": "limitations",
+    "locator": "data-testid=catalog-draft-limitations",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-confidence",
+    "screen": "files",
+    "i18n_key": "confidence",
+    "locator": "data-testid=catalog-confidence",
+    "handler": "setDraft",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-submit",
+    "screen": "files",
+    "i18n_key": "submit",
+    "locator": "data-testid=catalog-submit",
+    "handler": "submit",
+    "service": "catalog_submit",
+    "capability": "YI-13",
+    "expected": "catalog_submit",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-confirm",
+    "screen": "files",
+    "i18n_key": "confirm",
+    "locator": "data-testid=catalog-confirm",
+    "handler": "review",
+    "service": "catalog_review",
+    "capability": "YI-13",
+    "expected": "catalog_review",
+    "check": "catalog-search"
+  },
+  {
+    "id": "catalog-reject",
+    "screen": "files",
+    "i18n_key": "reject",
+    "locator": "data-testid=catalog-reject",
+    "handler": "review",
+    "service": "catalog_review",
+    "capability": "YI-13",
+    "expected": "catalog_review",
+    "check": "not_run"
   }
 ]

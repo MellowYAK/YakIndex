@@ -17,3 +17,5 @@ Stage 3: ADAPT APC living_manual_v2 hash 945B873A76993C1D225C6433879286A26B6A872
 Stage 4: ADAPT APC verified_capabilities.php SHA256 A6D3E24B4DAAA54A36875EBAAD0378E60814816AA53FF6D57D353E5F209D38C2 and Codex verifier.py E738F80E0CCDEAB52D46071889F1E5B153E59C42A2E32010445AFB2BB592A272: version lineage, separate actual evidence, explicit states; no copied code or execution engine.
 
 Owner extension: KEEP watchdog 6.0.0 as native event provider (Windows ReadDirectoryChangesW/Linux inotify backends). Use it only for scoped event journal, retain canonical periodic reconciliation and one Graphify engine. Event metadata is not a captured content hash; excluded aggregates and protected content remain excluded. Package installed in dev venv and pip check passed.
+
+APC search/enrichment extension: observed project_map.php lines 985+, 1099-1101, 1278 and 1473-1483 (SHA256 519E11C9399CCC0631CBD9EB4F8D5C7FE87F5242B153221903CF483AEA6BF73E). ADAPT source-hash-bound labels, aliases, keywords and short summaries into canonical SQLite FTS5; no proprietary PHP copied.

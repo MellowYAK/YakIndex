@@ -13,3 +13,5 @@ No remote ChatGPT connector is claimed. Do not expose loopback services publicly
 Universal agent onboarding: [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md). Headless CLI: yakindex call OP --root UUID --args-file args.json; operations are derived from the shared facade. Asset history and version history are available over MCP. Files list supports query, kind, state, directory, direct_only before pagination.
 
 Local setup: yakindex agent-instructions; yakindex agent-config --root UUID (repeat --root for explicitly authorized project work directories). MCP yakindex_usage, yakindex_analysis_plan, yakindex_coverage_record, yakindex_file_events. Coverage review is distinct from capability mapping and runtime evidence.
+
+Catalog: catalog_plan returns bounded hash-bound candidates; catalog_submit (write) and catalog_review (review) record descriptions, category, tags and aliases. catalog_search (read) uses local FTS5 and existing structural index, no external provider or source reads. catalog_get includes annotation history; catalog_pending lists proposals. Same operations in CLI call and GUI Files.

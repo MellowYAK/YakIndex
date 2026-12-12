@@ -34,6 +34,20 @@ def build(access):
         from .onboarding import instructions
         return {"instructions":instructions(),"role":access.role,"scope":sorted(access.roots)}
     @m.tool()
+    def yakindex_catalog_search(root_id:str,query:str="",category:str="",tag:str="",include_stale:bool=False,limit:int=20)->dict:
+        """Search stored semantic descriptions, categories, tags, aliases and structural index locally."""
+        return access.call("catalog_search",root_id,query=query,category=category,tag=tag,include_stale=include_stale,limit=limit)
+    @m.tool()
+    def yakindex_catalog_plan(root_id:str,limit:int=8)->dict:return access.call("catalog_plan",root_id,limit=limit)
+    @m.tool()
+    def yakindex_catalog_get(root_id:str,asset_id:str,limit:int=20)->dict:return access.call("catalog_get",root_id,asset_id=asset_id,limit=limit)
+    @m.tool()
+    def yakindex_catalog_pending(root_id:str,limit:int=20)->dict:return access.call("catalog_pending",root_id,limit=limit)
+    @m.tool()
+    def yakindex_catalog_submit(root_id:str,basis_revision:int,items:list[dict],actor:str="external-client")->dict:return access.call("catalog_submit",root_id,basis_revision=basis_revision,items=items,actor=actor)
+    @m.tool()
+    def yakindex_catalog_review(root_id:str,annotation_ids:list[str],decision:str,actor:str="authorized-reviewer")->dict:return access.call("catalog_review",root_id,annotation_ids=annotation_ids,decision=decision,actor=actor)
+    @m.tool()
     def yakindex_analysis_plan(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_plan",root_id,max_files=max_files,asset_ids=asset_ids)
     @m.tool()
     def yakindex_analysis_next(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_next",root_id,max_files=max_files,asset_ids=asset_ids)

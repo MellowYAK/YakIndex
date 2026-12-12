@@ -67,7 +67,13 @@ def connect(db):
             c.execute('CREATE INDEX coverage_asset ON analysis_coverage(root_id,asset_id,sha256)')
             c.execute('PRAGMA user_version=8')
             version=8
-        if version!=8:
+        if version==8:
+            c.execute("CREATE TABLE asset_annotation(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),asset_id TEXT NOT NULL REFERENCES asset(id),sha256 TEXT NOT NULL,basis_revision INTEGER NOT NULL,category TEXT NOT NULL,summary TEXT NOT NULL,tags TEXT NOT NULL,aliases TEXT NOT NULL,confidence TEXT NOT NULL,limitations TEXT NOT NULL,state TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL,reviewer TEXT,reviewed_at TEXT)")
+            c.execute("CREATE INDEX annotation_asset ON asset_annotation(root_id,asset_id,sha256,state)")
+            c.execute("CREATE VIRTUAL TABLE annotation_search USING fts5(annotation_id UNINDEXED,root_id UNINDEXED,category,summary,tags,aliases,tokenize='unicode61')")
+            c.execute("PRAGMA user_version=9")
+            version=9
+        if version!=9:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:
