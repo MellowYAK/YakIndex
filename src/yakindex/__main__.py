@@ -16,6 +16,7 @@ def main():
     init.add_argument("--project-id")
     subs.add_parser("projects")
     subs.add_parser("doctor")
+    subs.add_parser("about")
     subs.add_parser("agent-instructions")
     agent=subs.add_parser("agent-init",help="Install marked workflow into registered project AGENTS.md");agent.add_argument("root_id")
     configure=subs.add_parser("agent-config")
@@ -36,6 +37,9 @@ def main():
         if cmd=="impact":sub.add_argument("node_id")
         if cmd=="watch":sub.add_argument("--interval",type=float,default=2)
     args=parser.parse_args()
+    if args.command=="about":
+        from .about import details
+        print(json.dumps(details(args.db),ensure_ascii=True,indent=2));return
     if args.command=="agent-init":
         from .onboarding import agent_init
         print(json.dumps(agent_init(args.db,args.root_id),ensure_ascii=True,indent=2));return

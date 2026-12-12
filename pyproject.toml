@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yakindex"
-version = "0.1.0a7"
+version = "0.1.0a8"
 requires-python = "==3.12.*"
 dependencies = ["graphifyy==0.9.129", "mcp==2.3.0", "fastapi==0.168.0", "uvicorn==0.56.0", "watchdog==6.0.0"]
 description = "Local-first project intelligence"
@@ -20,7 +20,7 @@ yakindex-launch = "yakindex.launcher:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-yakindex = ["web_static/*", "web_static/assets/*", "notices/*", "agent_instructions.md"]
+yakindex = ["web_static/*", "web_static/assets/*", "notices/*", "agent_instructions.md", "releases.json", "build_info.json"]
 
 [tool.yakindex]
 state-location = "outside-source-root"

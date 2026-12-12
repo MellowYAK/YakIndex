@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a7 (candidate)
+Development version: 0.1.0a8 (candidate)
 Active preview: 0.1.0a6; Windows installed and running, managed HTTP MCP OFF by default; dedicated Linux and owner acceptance pending. Previous a3 Ubuntu hosted acceptance 12/12.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

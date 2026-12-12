@@ -115,6 +115,10 @@ yakindex call activity --root ROOT_ID
 
 The first command installs the workflow once; the second reports observed activity. A source hash that changes after semantic review returns to pending coverage. The dashboard shows what the index actually recorded, not just an agent saying it did the work.
 
+## Know exactly what changed
+
+Open **About** in the browser UI or **About / version history** in the Windows tray. See the running product version, actual installation/build timestamps where available, and additions, fixes and changes by release. The same offline information is available via `yakindex about`.
+
 ## Honest boundaries
 
 - Static relationships are not runtime traces. Unresolved or unsupported code stays visible rather than being silently declared understood.
@@ -130,6 +134,7 @@ The first command installs the workflow once; the second reports observed activi
 | [Usage guide](docs/usage.md) | Installation, local state, lifecycle and recovery |
 | [Agent workflow](integration/AGENT_INSTRUCTIONS.md) | Persistent instructions for coding agents |
 | [Integration contract](integration/README.md) | CLI, MCP and API integration |
+| [Changelog](CHANGELOG.md) | Additions, fixes and changes by version |
 | [Release and evidence records](VER/VERSIONINFO.md) | Verified checks, limitations and release status |
 | [Source decisions](docs/source-decisions.md) | Architecture and dependency decisions |
 

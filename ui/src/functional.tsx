@@ -52,3 +52,9 @@ export function Settings({t,run}:ScreenProps){
  async function makeBackup(){const x=await run(()=>request("backup",{}));if(x)setBackup(x)}
  return <><section className="panel"><h2>{t("health")}</h2><div data-testid="health"><Json value={health}/></div><p>{t("mcpHint")}</p></section><section className="panel"><h2>{t("storage")}</h2><button data-testid="backup" onClick={()=>void makeBackup()}>{t("backup")}</button>{backup&&<div data-testid="backup-result"><Json value={backup}/></div>}</section></>
 }
+
+export function About({t,run}:ScreenProps){
+ const [data,setData]=useState<Data>(null);useEffect(()=>{void run(()=>request("about")).then(x=>x&&setData(x))},[]);
+ const date=(v:string)=>v?new Date(v).toLocaleString():t("unknown");
+ return <><section className="panel" data-testid="about-current"><h2>YakIndex {data?.version||""}</h2><p>{t("aboutInstalled")}: {date(data?.installed_at)}</p><p>{t("aboutBuilt")}: {date(data?.built_at)}</p><p className="mono">{data?.source_commit||"?"}</p><p>{t("aboutOffline")}</p></section><section className="panel"><h2>{t("aboutHistory")}</h2>{data?.history?.map((r:Data,i:number)=><details key={r.version} open={i===0?true:undefined} className="release-record"><summary><strong>{r.version}</strong> ? {r.status}{r.installed?" ? "+t("aboutInstalled"):""}</summary><p>{t("aboutInstalled")}: {date(r.installed_at)} ? {t("aboutBuilt")}: {date(r.built_at)}</p>{[["aboutAdded",r.added],["aboutFixed",r.fixed],["aboutChanged",r.changed]].map(([k,v]:any)=>v?.length>0&&<div key={k}><h3>{t(k as any)}</h3><ul>{v.map((x:string)=><li key={x}>{x}</li>)}</ul></div>)}</details>)}</section></>
+}

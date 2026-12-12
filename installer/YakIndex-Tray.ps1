@@ -87,6 +87,16 @@ function Begin-Action([string]$action){
 }
 function Open-Gui {if($script:state -eq 'ACTIVE'){Begin-Action 'open'}}
 function Exit-Tray { $script:exiting=$true; if($script:state -eq 'STOPPED' -and $script:mcpState -eq 'STOPPED'){[Windows.Forms.Application]::ExitThread()}else{Begin-Action 'stop'} }
+function Show-About {
+    try{
+        $data=(& $Python -m yakindex.about --db $Db | Out-String | ConvertFrom-Json)
+        $form=New-Object Windows.Forms.Form;$form.Text='About YakIndex';$form.Size=New-Object Drawing.Size(690,540);$form.StartPosition='CenterScreen';$form.TopMost=$true
+        $box=New-Object Windows.Forms.TextBox;$box.Multiline=$true;$box.ReadOnly=$true;$box.ScrollBars='Vertical';$box.Dock='Fill';$box.Font=New-Object Drawing.Font('Segoe UI',10)
+        $lines=@("YakIndex $($data.version)","Engine: $script:state ($script:version)","Installed: $($data.installed_at)","Built: $($data.built_at)","Source: $($data.source_commit)",'','PRODUCT VERSION HISTORY (offline)')
+        foreach($r in $data.history){$lines+=@('',"$($r.version) - $($r.status)","Installed: $($r.installed_at)");foreach($group in @('added','fixed','changed')){if($r.$group.Count){$lines+=($group.ToUpper()+':');foreach($n in $r.$group){$lines+=('  - '+$n)}}}}
+        $box.Text=$lines -join "`r`n";$form.Controls.Add($box);[void]$form.ShowDialog();$form.Dispose()
+    }catch{Log $_.Exception.Message;[void][Windows.Forms.MessageBox]::Show('Version history unavailable.','YakIndex')}
+}
 function Configure-Mcp {
     try{
         $roots=@((& $Python -m yakindex --db $Db projects | Out-String | ConvertFrom-Json))
@@ -131,6 +141,7 @@ try{
     }
     $logItem=Item 'Open logs' {Start-Process explorer.exe -ArgumentList ('"'+$logs+'"')}
     $refresh=Item 'Refresh status' {Refresh-Tray}
+    $about=Item 'About / version history' {Show-About}
     $exit=Item 'Exit YakIndex' {Exit-Tray}
     $tray.ContextMenuStrip=$menu;$tray.Icon=[Drawing.SystemIcons]::Application;$tray.Text='YakIndex - STARTING';$tray.Visible=$true
     $tray.Add_DoubleClick({Open-Gui})

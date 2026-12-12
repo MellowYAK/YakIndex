@@ -1,4 +1,5 @@
 """Build one portable wheel and Windows/Linux installer ZIP from committed source."""
+from datetime import datetime,timezone
 import argparse,hashlib,json,os,shutil,subprocess,sys,tomllib,zipfile
 from pathlib import Path
 def run(*args,cwd=None):subprocess.run(list(map(str,args)),cwd=cwd,check=True)
@@ -19,17 +20,20 @@ def main():
     shutil.copytree(src/"ui"/"dist",pkg/"web_static")
     shutil.copytree(src/"docs"/"licenses"/"graphify",pkg/"notices")
     shutil.copy2(src/"integration"/"AGENT_INSTRUCTIONS.md",pkg/"agent_instructions.md")
+    built_at=datetime.now(timezone.utc).isoformat()
+    (pkg/"build_info.json").write_text(json.dumps({"version":version,"source_commit":head,"built_at":built_at}),encoding="utf-8")
     bundle=out/"bundle";bundle.mkdir()
     run(sys.executable,"-m","pip","wheel","--no-deps","--no-build-isolation","--wheel-dir",bundle,".",cwd=src)
     for path in (src/"installer").iterdir():
         if path.is_file():
             if path.suffix==".sh":(bundle/path.name).write_bytes(path.read_bytes().replace(b"\r\n",b"\n"))
             else:shutil.copy2(path,bundle/path.name)
-    for n in ("README.md","requirements.lock"):shutil.copy2(src/n,bundle/n)
+    for n in ("README.md","requirements.lock","CHANGELOG.md"):shutil.copy2(src/n,bundle/n)
     shutil.copytree(src/"integration",bundle/"integration")
+    shutil.copytree(src/"docs",bundle/"docs",ignore=shutil.ignore_patterns("licenses"))
     shutil.copy2(pkg/"notices"/"NOTICE",bundle/"NOTICE.txt")
     files=[{"name":f.relative_to(bundle).as_posix(),"sha256":hashlib.sha256(f.read_bytes()).hexdigest(),"bytes":f.stat().st_size} for f in sorted(bundle.rglob("*")) if f.is_file()]
-    (bundle/"manifest.json").write_text(json.dumps({"version":version,"source_commit":head,"files":files},indent=2),encoding="utf-8")
+    (bundle/"manifest.json").write_text(json.dumps({"version":version,"source_commit":head,"built_at":built_at,"files":files},indent=2),encoding="utf-8")
     target=out/f"YakIndex-{version}-windows-linux.zip"
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
         for f in sorted(bundle.rglob("*")):

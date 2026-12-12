@@ -30,7 +30,10 @@ def main():
     subprocess.run([str(vp),"-m","pip","check"],check=True)
     for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","YakIndex-Tray.ps1","YakIndex-Shortcut.ps1","YakIndex.ico","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
         shutil.copy2(source/name,target/name)
-    (target/"installed.json").write_text(json.dumps({"version":version,"source_commit":manifest["source_commit"],"wheel_sha256":wheels[0]["sha256"],"install_dir":str(target),"installed_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
+    if (source/"CHANGELOG.md").is_file():shutil.copy2(source/"CHANGELOG.md",target/"CHANGELOG.md")
+    if (source/"docs").is_dir():shutil.copytree(source/"docs",target/"docs")
+    if (source/"integration").is_dir():shutil.copytree(source/"integration",target/"integration")
+    (target/"installed.json").write_text(json.dumps({"version":version,"source_commit":manifest["source_commit"],"wheel_sha256":wheels[0]["sha256"],"install_dir":str(target),"built_at":manifest.get("built_at"),"installed_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
     if os.name=="nt" and not a.no_shortcut:
         subprocess.run(["powershell.exe","-NoProfile","-STA","-File",str(target/"YakIndex-Shortcut.ps1")],check=True)
     print(f"Installed {version} to {target}")

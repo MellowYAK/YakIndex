@@ -1,0 +1,92 @@
+# YakIndex changelog
+
+Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
+
+## 0.1.0a8 ? preview
+
+### Added
+
+- Product About and release history in browser UI, Windows tray and CLI.
+- Actual installation timestamps, build provenance and local installed-version list.
+
+### Fixed
+
+- Release history distinguishes built, installed and running versions.
+
+### Changed
+
+- Includes a7 graph explorer and activity monitoring.
+
+## 0.1.0a7 ? intermediate build
+
+### Added
+
+- Interactive code and functional graph views, directed path exploration and version/defect context.
+- Live index activity, recent file changes, current-hash review coverage and tray activity indicator.
+- Opt-in AGENTS.md workflow setup and public README with actual fixture screenshots.
+
+### Fixed
+
+- Activity reads independently of the indexing write transaction.
+
+### Changed
+
+- Schema 11; built locally, not deployed as a public release.
+
+## 0.1.0a6 ? published preview
+
+### Added
+
+- Independent, opt-in MCP HTTP start/stop, scoped settings and tray controls.
+
+### Fixed
+
+- Separate authenticated shutdown control from client credentials.
+
+### Changed
+
+- HTTP MCP is off by default.
+
+## 0.1.0a5 ? published preview
+
+### Added
+
+- Content-addressed checkpoints, selective whole-file recovery, safety backups, language classification and Windows tray.
+
+### Fixed
+
+- Ignored dependency cache aggregation prevents YakRelay toolchain scan overload.
+
+### Changed
+
+- Schema 10; first installed YakRelay semantic pilot.
+
+## 0.1.0a4 ? development
+
+### Added
+
+- Searchable semantic catalog, local source-hash coverage and universal agent workflow.
+
+### Changed
+
+- Development source, not a published release.
+
+## 0.1.0a3 ? published preview
+
+### Added
+
+- Standalone Windows/Linux package, local API, GUI, CLI and scoped MCP.
+
+### Changed
+
+- Initial cross-platform preview acceptance.
+
+## 0.1.0a1 ? early build
+
+### Added
+
+- Initial local project intelligence foundation.
+
+### Changed
+
+- Early local installation.

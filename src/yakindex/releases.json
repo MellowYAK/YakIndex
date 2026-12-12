@@ -1,0 +1,95 @@
+[
+  {
+    "version": "0.1.0a8",
+    "status": "preview",
+    "added": [
+      "Product About and release history in browser UI, Windows tray and CLI.",
+      "Actual installation timestamps, build provenance and local installed-version list."
+    ],
+    "fixed": [
+      "Release history distinguishes built, installed and running versions."
+    ],
+    "changed": [
+      "Includes a7 graph explorer and activity monitoring."
+    ]
+  },
+  {
+    "version": "0.1.0a7",
+    "status": "intermediate build",
+    "commit": "6f797587efa4788d9e9c86f78c35d74f1086151a",
+    "added": [
+      "Interactive code and functional graph views, directed path exploration and version/defect context.",
+      "Live index activity, recent file changes, current-hash review coverage and tray activity indicator.",
+      "Opt-in AGENTS.md workflow setup and public README with actual fixture screenshots."
+    ],
+    "fixed": [
+      "Activity reads independently of the indexing write transaction."
+    ],
+    "changed": [
+      "Schema 11; built locally, not deployed as a public release."
+    ]
+  },
+  {
+    "version": "0.1.0a6",
+    "status": "published preview",
+    "commit": "9ef70da69863a15c57466b33aaf833a256608467",
+    "added": [
+      "Independent, opt-in MCP HTTP start/stop, scoped settings and tray controls."
+    ],
+    "fixed": [
+      "Separate authenticated shutdown control from client credentials."
+    ],
+    "changed": [
+      "HTTP MCP is off by default."
+    ]
+  },
+  {
+    "version": "0.1.0a5",
+    "status": "published preview",
+    "commit": "4b2f3889dfb7cd0a0ad4fbaf068e275d1bc75cad",
+    "added": [
+      "Content-addressed checkpoints, selective whole-file recovery, safety backups, language classification and Windows tray."
+    ],
+    "fixed": [
+      "Ignored dependency cache aggregation prevents YakRelay toolchain scan overload."
+    ],
+    "changed": [
+      "Schema 10; first installed YakRelay semantic pilot."
+    ]
+  },
+  {
+    "version": "0.1.0a4",
+    "status": "development",
+    "added": [
+      "Searchable semantic catalog, local source-hash coverage and universal agent workflow."
+    ],
+    "fixed": [],
+    "changed": [
+      "Development source, not a published release."
+    ]
+  },
+  {
+    "version": "0.1.0a3",
+    "status": "published preview",
+    "commit": "0d2954119abddd58199023f4987da1dae5a3e6a5",
+    "added": [
+      "Standalone Windows/Linux package, local API, GUI, CLI and scoped MCP."
+    ],
+    "fixed": [],
+    "changed": [
+      "Initial cross-platform preview acceptance."
+    ]
+  },
+  {
+    "version": "0.1.0a1",
+    "status": "early build",
+    "commit": "6e6bca6f2d89944d461165df78692d1de8b943c2",
+    "added": [
+      "Initial local project intelligence foundation."
+    ],
+    "fixed": [],
+    "changed": [
+      "Early local installation."
+    ]
+  }
+]
