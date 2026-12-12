@@ -19,7 +19,8 @@ PRAGMA user_version=1;
 """
 
 def default_db():
-    return Path(os.environ.get("LOCALAPPDATA",Path.home()/".local"/"share"))/"YakIndex"/"index.sqlite3"
+    base=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local")) if os.name=="nt" else Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local"/"share"))
+    return base/"YakIndex"/"index.sqlite3"
 
 def connect(db):
     db=Path(db).resolve()

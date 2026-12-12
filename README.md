@@ -1,23 +1,33 @@
 # YakIndex
 
-Standalone local-first project intelligence for Windows, preview **0.1.0a2**. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
+Standalone local-first project intelligence, preview **0.1.0a3**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
 
-## Install and start (Windows)
-Download/extract the release ZIP. Python 3.12 x64 and Git are prerequisites. The installer verifies the bundled artifact manifest and installs the exact dependency lock into an isolated venv. Network is used only to obtain dependencies.
+## Install
 
+Extract the cross-platform release ZIP. Python 3.12 x64 (including venv/pip) and Git are prerequisites; network is required to download pinned dependencies. No Node.js is needed at runtime. Use the same wheel and installer on both systems.
+
+Windows PowerShell:
 ```powershell
 .\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a2\Start-YakIndex.ps1"
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a2\Stop-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a3\Start-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a3\Stop-YakIndex.ps1"
 ```
 
-Use -InstallDir to choose a new installation directory. The launcher binds only 127.0.0.1 and opens the local browser with a random session token. The database defaults to LocalAppData/YakIndex/index.sqlite3, outside source and installed version directories. Uninstall explicitly with -ConfirmRemove; data outside the installation is retained. No automatic upgrade, no deletion of old installations. Back up first.
+Linux:
+```sh
+sh install.sh --python python3.12
+sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a3/start.sh"
+sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a3/stop.sh"
+```
 
-## CLI and MCP
-The installed venv exposes yakindex.exe, yakindex-mcp.exe and yakindex-launch.exe. See `yakindex --help`, `yakindex doctor`, and [integration contract](integration/README.md) for the versioned API and external AI flow.
+For headless Linux, add --no-browser and use an authorized local browser or appropriately protected connection. The launcher binds only 127.0.0.1; it does not expose a public service. The local run record holds a private session token; do not share it. Data lives outside source/installation roots (LOCALAPPDATA/YakIndex on Windows, XDG_DATA_HOME/YakIndex or ~/.local/share/YakIndex on Linux). Explicit removal preserves external state. Linux removal: run the installation's uninstall.py with an external Python and --confirm-remove; Windows uses Uninstall-YakIndex.ps1 -ConfirmRemove. No automatic upgrade. Back up first.
 
-Structural inventory, Graphify static graph, incremental cache, search, watcher, evidence-backed semantic proposals, immutable capability versions and separate verification/customer acceptance are implemented. A static edge or external claim is not runtime proof.
+## CLI, API and MCP
 
-Preview limitations: flat paginated file list, advanced ownership/consumer fields, nested capability editing, full version diffs, full semantic coverage and individually granular control evidence remain incomplete. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation completes safely. Direct remote ChatGPT connector is NOT_RUN; local SDK MCP transport was exercised. No public listener. Customer acceptance pending.
+Use the installed virtual environment's yakindex, yakindex-mcp and yakindex-launch entry points. See yakindex --help, yakindex doctor and [integration contract](integration/README.md).
 
-Roadmap and evidence: [VER](VER/VERSIONINFO.md). Source/license decisions: [docs](docs/source-decisions.md).
+Structural inventory, Graphify static graph, incremental cache, search, watcher, evidence-backed semantic proposals, capability version history and separate verification/acceptance. A static edge or external claim is not runtime proof.
+
+Preview limitations: flat paginated file list, advanced ownership/consumer fields, nested capability editing, full version diffs, full semantic coverage and individually granular control evidence remain incomplete. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation finishes. Direct remote ChatGPT connector NOT_RUN. Windows and Linux runtime acceptance are tracked separately in [VER](VER/VERSIONINFO.md). Customer acceptance pending.
+
+Source/license decisions: [docs](docs/source-decisions.md).

@@ -37,7 +37,7 @@ def serve(db,port):
     db=db.resolve();db.parent.mkdir(parents=True,exist_ok=True)
     p=state_path(db);state={"pid":os.getpid(),"port":port,"token":secrets.token_urlsafe(48),"instance_id":os.environ.pop("YAKINDEX_START_INSTANCE",None) or secrets.token_hex(16)}
     # Exclusive ownership. A stale state is not silently overwritten.
-    with p.open("x",encoding="utf-8") as f:json.dump(state,f)
+    with os.fdopen(os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w",encoding="utf-8") as f:json.dump(state,f)
     try:
         app=create_app(db,state["token"],port)
         server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=port,log_level="warning"))
@@ -86,7 +86,7 @@ def main():
         env=dict(os.environ,YAKINDEX_START_INSTANCE=instance)
         with (logs/"server.log").open("ab") as log:
             child=subprocess.Popen([sys.executable,"-m","yakindex.launcher","serve","--db",str(db),"--port",str(a.port)],
-                                   env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                                   env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),start_new_session=os.name!="nt")
         for _ in range(200):
             if child.poll() is not None:raise SystemExit("Server exited; inspect local server.log")
             state=read_state(statefile)

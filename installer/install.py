@@ -1,0 +1,35 @@
+"""Shared Windows/Linux installer; verify bundle before installation."""
+import argparse,hashlib,json,os,shutil,subprocess,sys
+from pathlib import Path
+from datetime import datetime,timezone
+
+def default_dir(version):
+    base=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local")) if os.name=="nt" else Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local"/"share"))
+    return base/"YakIndex"/"app"/version
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--python",default=sys.executable);p.add_argument("--install-dir",type=Path);a=p.parse_args()
+    source=Path(__file__).resolve().parent
+    manifest=json.loads((source/"manifest.json").read_text(encoding="utf-8-sig"))
+    version=manifest["version"]
+    for f in manifest["files"]:
+        rel=Path(f["name"])
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts:raise ValueError("Unsafe manifest path")
+        path=source/rel
+        if not path.resolve().is_relative_to(source) or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=f["sha256"]:raise ValueError("Hash mismatch: "+str(rel))
+    wheels=[f for f in manifest["files"] if f["name"].startswith("yakindex-") and f["name"].endswith(".whl")]
+    if len(wheels)!=1:raise ValueError("Expected exactly one wheel")
+    py=str(Path(a.python).resolve()) if Path(a.python).exists() else a.python
+    if subprocess.check_output([py,"-c","import sys;print('.'.join(map(str,sys.version_info[:2])))"],text=True).strip()!="3.12":raise ValueError("Python 3.12 required")
+    target=(a.install_dir or default_dir(version)).resolve()
+    target.mkdir(parents=True,exist_ok=False)
+    subprocess.run([py,"-m","venv",str(target/"venv")],check=True)
+    vp=target/"venv"/("Scripts/python.exe" if os.name=="nt" else "bin/python")
+    subprocess.run([str(vp),"-m","pip","install","-r",str(source/"requirements.lock")],check=True)
+    subprocess.run([str(vp),"-m","pip","install","--no-deps",str(source/wheels[0]["name"])],check=True)
+    subprocess.run([str(vp),"-m","pip","check"],check=True)
+    for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
+        shutil.copy2(source/name,target/name)
+    (target/"installed.json").write_text(json.dumps({"version":version,"source_commit":manifest["source_commit"],"wheel_sha256":wheels[0]["sha256"],"install_dir":str(target),"installed_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
+    print(f"Installed {version} to {target}")
+if __name__=="__main__":main()

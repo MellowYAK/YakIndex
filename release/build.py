@@ -1,0 +1,37 @@
+"""Build one portable wheel and Windows/Linux installer ZIP from committed source."""
+import argparse,hashlib,json,os,shutil,subprocess,sys,tomllib,zipfile
+from pathlib import Path
+def run(*args,cwd=None):subprocess.run(list(map(str,args)),cwd=cwd,check=True)
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    repo=Path(__file__).resolve().parents[1]
+    if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise ValueError("Commit source before building")
+    head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
+    out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    archive=out/"source.zip";run("git","archive","--format=zip","--output="+str(archive),"HEAD",cwd=repo)
+    src=out/"source";src.mkdir()
+    with zipfile.ZipFile(archive) as z:z.extractall(src)
+    version=tomllib.loads((src/"pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    npm=shutil.which("npm.cmd" if os.name=="nt" else "npm")
+    if not npm:raise RuntimeError("Node/npm required")
+    run(npm,"ci",cwd=src/"ui");run(npm,"run","build",cwd=src/"ui")
+    pkg=src/"src"/"yakindex"
+    shutil.copytree(src/"ui"/"dist",pkg/"web_static")
+    shutil.copytree(src/"docs"/"licenses"/"graphify",pkg/"notices")
+    bundle=out/"bundle";bundle.mkdir()
+    run(sys.executable,"-m","pip","wheel","--no-deps","--no-build-isolation","--wheel-dir",bundle,".",cwd=src)
+    for path in (src/"installer").iterdir():
+        if path.is_file():
+            if path.suffix==".sh":(bundle/path.name).write_bytes(path.read_bytes().replace(b"\r\n",b"\n"))
+            else:shutil.copy2(path,bundle/path.name)
+    for n in ("README.md","requirements.lock"):shutil.copy2(src/n,bundle/n)
+    shutil.copytree(src/"integration",bundle/"integration")
+    shutil.copy2(pkg/"notices"/"NOTICE",bundle/"NOTICE.txt")
+    files=[{"name":f.relative_to(bundle).as_posix(),"sha256":hashlib.sha256(f.read_bytes()).hexdigest(),"bytes":f.stat().st_size} for f in sorted(bundle.rglob("*")) if f.is_file()]
+    (bundle/"manifest.json").write_text(json.dumps({"version":version,"source_commit":head,"files":files},indent=2),encoding="utf-8")
+    target=out/f"YakIndex-{version}-windows-linux.zip"
+    with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(bundle.rglob("*")):
+            if f.is_file():z.write(f,f.relative_to(bundle))
+    print(json.dumps({"source_commit":head,"zip":str(target),"sha256":hashlib.sha256(target.read_bytes()).hexdigest()}))
+if __name__=="__main__":main()

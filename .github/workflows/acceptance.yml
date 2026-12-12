@@ -1,0 +1,37 @@
+name: Windows and Linux acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  installed:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+      - run: python -m pip install -r release/build.lock
+      - run: python release/build.py --out "${{ runner.temp }}/yi-build"
+      - run: python "${{ runner.temp }}/yi-build/bundle/install.py" --install-dir "${{ runner.temp }}/yi-app"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& "${{ runner.temp }}/yi-app/venv/Scripts/python.exe" release/installed_acceptance.py --repo . --out "${{ runner.temp }}/yi-evidence"'
+      - if: runner.os == 'Linux'
+        run: '"${{ runner.temp }}/yi-app/venv/bin/python" release/installed_acceptance.py --repo . --out "${{ runner.temp }}/yi-evidence"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.os }}
+          path: ${{ runner.temp }}/yi-evidence/report.json
+          if-no-files-found: warn
