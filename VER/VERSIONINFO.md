@@ -1,7 +1,7 @@
 # YakIndex version and stage index
 
 Development version: 0.1.0a8 (published prerelease)
-Installed latest preview: 0.1.0a8; isolated Windows schema11 migration and runtime acceptance verified. Live default engine and managed MCP remain a6 ACTIVE to preserve existing connection; upgrade activation pending. Dedicated Linux and owner acceptance pending.
+Active preview: 0.1.0a8; Windows installed and running, default DB schema11 migration verified. Managed HTTP MCP active with unchanged previous project scope and write role. Dedicated Linux and owner acceptance pending.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
