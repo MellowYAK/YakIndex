@@ -1,0 +1,92 @@
+"""Single service for index publication and history."""
+from pathlib import Path
+from collections import Counter
+from .inventory import scan
+from .workspace import now,uid,git_meta,register
+from .storage import connect
+
+class Service:
+    def __init__(self,db):
+        self.db=Path(db).resolve()
+        self.conn=connect(self.db)
+    def close(self):
+        self.conn.close()
+    def register(self,root,name=None,project_id=None):
+        return register(self.conn,self.db,root,name,project_id)
+    def roots(self):
+        return [dict(x) for x in self.conn.execute("SELECT * FROM root ORDER BY path")]
+    def root(self,rid):
+        row=self.conn.execute("SELECT * FROM root WHERE id=?",(rid,)).fetchone()
+        if row is None:
+            raise ValueError("Unknown root")
+        return row
+    def index(self,rid):
+        c=self.conn
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            root=Path(self.root(rid)["path"])
+            if self.db.is_relative_to(root.resolve()):
+                raise ValueError("State inside root")
+            observed=scan(root)
+            _,commit_id,branch=git_meta(root)
+            rev=c.execute("SELECT coalesce(max(revision),0)+1 FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
+            at=now()
+            old={r["path"]:dict(r) for r in c.execute("SELECT * FROM asset WHERE root_id=? AND status!='deleted'",(rid,))}
+            new={r["path"]:r for r in observed}
+            missing=set(old)-set(new)
+            key=lambda r:(r["file_key"],r["sha256"])
+            valid=lambda r:all(key(r))
+            old_keys=Counter(key(r) for r in old.values() if valid(r))
+            new_keys=Counter(key(r) for r in new.values() if valid(r))
+            candidates={key(old[p]):p for p in missing if valid(old[p])}
+            counts=Counter()
+            def save(row,prior=None,event="created"):
+                aid=prior["id"] if prior else uid()
+                digest=row["sha256"]
+                if prior and row["status"] in {"unreadable","changed_during_read"}:
+                    digest=prior["sha256"]
+                vals=(row["path"],row["kind"],row["origin"],row["size"],digest,row["file_key"],row["status"],prior["first_seen"] if prior else at,at,rev)
+                if prior:
+                    c.execute("UPDATE asset SET path=?,kind=?,origin=?,size=?,sha256=?,file_key=?,status=?,first_seen=?,last_seen=?,revision=? WHERE id=?",(*vals,aid))
+                else:
+                    c.execute("INSERT INTO asset(id,root_id,path,kind,origin,size,sha256,file_key,status,first_seen,last_seen,revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(aid,rid,*vals))
+                if event!="unchanged":
+                    c.execute("INSERT INTO asset_history VALUES(?,?,?,?,?,?,?,?,?,?)",(aid,rev,row["path"],row["kind"],row["origin"],row["size"],digest,row["status"],event,at))
+                counts[event]+=1
+            for p in sorted(new):
+                row=new[p]
+                prior=old.get(p)
+                if prior:
+                    fields=("kind","origin","size","sha256","file_key","status")
+                    event="unchanged" if all(prior[k]==row[k] for k in fields) else "changed"
+                    save(row,prior,event)
+                else:
+                    k=key(row); candidate=candidates.get(k)
+                    if candidate in missing and old_keys[k]==new_keys[k]==1:
+                        save(row,old[candidate],"renamed_physical_identity_and_hash")
+                        missing.remove(candidate)
+                    else:
+                        save(row)
+            hidden=[p+"/" for p,r in new.items() if r["status"] in {"excluded_aggregate","protected","link_or_junction","unreadable","not_regular_file"}]
+            for p in sorted(missing):
+                prior=old[p]
+                if any(p.startswith(prefix) for prefix in hidden):
+                    save({**prior,"status":"out_of_scope","sha256":None},prior,"scope_hidden" if prior["status"]!="out_of_scope" else "unchanged")
+                else:
+                    save({**prior,"status":"deleted"},prior,"deleted")
+            c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
+            c.commit()
+            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed)}
+        except BaseException:
+            c.rollback()
+            raise
+    def assets(self,rid,include_deleted=False):
+        self.root(rid)
+        sql="SELECT * FROM asset WHERE root_id=?"
+        if not include_deleted:
+            sql+=" AND status!='deleted'"
+        return [dict(x) for x in self.conn.execute(sql+" ORDER BY path",(rid,))]
+    def status(self,rid):
+        root=dict(self.root(rid))
+        g=self.conn.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
+        return {"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True)))}

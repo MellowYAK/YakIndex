@@ -1,0 +1,40 @@
+"""Canonical SQLite store and versioned migration."""
+import sqlite3
+from pathlib import Path
+import os
+
+SCHEMA = """
+CREATE TABLE project(id TEXT PRIMARY KEY,name TEXT NOT NULL,repo_identity TEXT,created_at TEXT NOT NULL);
+CREATE TABLE root(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES project(id),path TEXT NOT NULL UNIQUE,machine TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE generation(root_id TEXT NOT NULL REFERENCES root(id),revision INTEGER NOT NULL,commit_id TEXT,branch TEXT,scanned_at TEXT NOT NULL,PRIMARY KEY(root_id,revision));
+CREATE TABLE asset(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),path TEXT NOT NULL,kind TEXT NOT NULL,origin TEXT NOT NULL,size INTEGER,sha256 TEXT,file_key TEXT,status TEXT NOT NULL,first_seen TEXT NOT NULL,last_seen TEXT NOT NULL,revision INTEGER NOT NULL);
+CREATE UNIQUE INDEX active_asset_path ON asset(root_id,path) WHERE status!='deleted';
+CREATE INDEX asset_root ON asset(root_id,status);
+CREATE TABLE asset_history(asset_id TEXT NOT NULL REFERENCES asset(id),revision INTEGER NOT NULL,path TEXT NOT NULL,kind TEXT NOT NULL,origin TEXT NOT NULL,size INTEGER,sha256 TEXT,status TEXT NOT NULL,event TEXT NOT NULL,observed_at TEXT NOT NULL,PRIMARY KEY(asset_id,revision));
+PRAGMA user_version=1;
+"""
+
+def default_db():
+    return Path(os.environ.get("LOCALAPPDATA",Path.home()/".local"/"share"))/"YakIndex"/"index.sqlite3"
+
+def connect(db):
+    db=Path(db).resolve()
+    db.parent.mkdir(parents=True,exist_ok=True)
+    c=sqlite3.connect(db,timeout=30)
+    c.row_factory=sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        version=c.execute("PRAGMA user_version").fetchone()[0]
+        if version==0:
+            for stmt in SCHEMA.split(";"):
+                if stmt.strip(): c.execute(stmt)
+        elif version!=1:
+            raise ValueError("Unsupported database schema")
+        c.commit()
+    except BaseException:
+        c.rollback()
+        c.close()
+        raise
+    return c
