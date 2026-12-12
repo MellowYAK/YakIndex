@@ -5,6 +5,7 @@ import os
 from .graph import SCHEMA as GRAPH_SCHEMA
 from .semantics import SCHEMA as SEMANTIC_SCHEMA
 from .jobs import SCHEMA as JOB_SCHEMA
+from .ledger import SCHEMA as LEDGER_SCHEMA
 
 SCHEMA = """
 CREATE TABLE project(id TEXT PRIMARY KEY,name TEXT NOT NULL,repo_identity TEXT,created_at TEXT NOT NULL);
@@ -45,7 +46,11 @@ def connect(db):
         if version==3:
             for stmt in JOB_SCHEMA.split(";"):
                 if stmt.strip(): c.execute(stmt)
-        elif version!=4:
+            version=4
+        if version==4:
+            for stmt in LEDGER_SCHEMA.split(";"):
+                if stmt.strip(): c.execute(stmt)
+        elif version!=5:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

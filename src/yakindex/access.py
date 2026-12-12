@@ -1,11 +1,11 @@
 """Versioned, bounded access facade for CLI, API and MCP."""
 from .service import Service
-from . import semantics,graph,jobs
+from . import semantics,graph,jobs,ledger
 from .workspace import uid
 
-READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status"}
-WRITE={"analysis_next","analysis_submit"}
-REVIEW={"analysis_review","index_refresh","job_cancel"}
+READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history"}
+WRITE={"analysis_next","analysis_submit","evidence_record"}
+REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -49,7 +49,13 @@ class Access:
                     import json
                     result={"batches":[dict(r) for r in svc.conn.execute("SELECT id,basis,state,created_at FROM analysis_batch WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))],"proposals":[{**dict(r),"payload":json.loads(r["payload"])} for r in svc.conn.execute("SELECT * FROM proposal WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))]}
                 elif op=="capabilities_list":result=semantics.capabilities(svc,rid)
-                elif op=="capability_get":result=semantics.capability(svc,rid,args["capability_id"])
+                elif op=="capability_get":
+                    result=semantics.capability(svc,rid,args["capability_id"]);result["ledger"]=ledger.history(svc,rid,args["capability_id"])
+                elif op=="version_history":result=ledger.history(svc,rid,args["capability_id"])
+                elif op=="version_record":result=ledger.version_record(svc,rid,args["capability_id"],args["label"],args["changes"],args.get("limitations",""),args["expected_revision"],args.get("actor","authorized-reviewer"))
+                elif op=="evidence_record":result=ledger.external_evidence(svc,rid,args["version_id"],args["check_name"],args["expected"],args["actual"],args.get("actor","external-client"))
+                elif op=="defect_record":result=ledger.defect_record(svc,rid,args["version_id"],args["evidence_id"],args["symptom"],args.get("root_cause"))
+                elif op=="repair_record":result=ledger.repair_record(svc,rid,args["defect_id"],args["version_id"],args["evidence_id"])
                 elif op=="index_refresh":result=jobs.refresh(svc,rid,args.get("defer",False),args.get("job_id"));basis=semantics.revision(svc,rid)
                 elif op=="job_status":result=jobs.status(svc,rid,args["job_id"])
                 elif op=="job_cancel":result=jobs.cancel(svc,rid,args["job_id"])

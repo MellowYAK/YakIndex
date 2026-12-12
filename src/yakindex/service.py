@@ -4,7 +4,7 @@ from collections import Counter
 from .inventory import scan
 from .workspace import now,uid,git_meta,register
 from .storage import connect
-from . import graph,semantics
+from . import graph,semantics,ledger
 
 class Service:
     def __init__(self,db):
@@ -83,6 +83,7 @@ class Service:
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             semantics.invalidate(c,rid,rev)
+            ledger.invalidate(c,rid)
             c.commit()
             return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"graph":graph_result}
         except BaseException:

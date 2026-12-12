@@ -7,6 +7,7 @@ Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
 Stage 2: DONE | [record](2/VERSIONINFO.md)
 Stage 3: DONE | [record](3/VERSIONINFO.md)
-Stages 4-6: NOT_STARTED
+Stage 4: DONE | [record](4/VERSIONINFO.md)
+Stages 5-6: NOT_STARTED
 Publication: base remote only; development LOCAL_ONLY
 Customer acceptance: NOT_ACCEPTED
