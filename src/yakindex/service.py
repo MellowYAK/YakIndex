@@ -4,7 +4,7 @@ from collections import Counter
 from .inventory import scan
 from .workspace import now,uid,git_meta,register
 from .storage import connect
-from . import graph
+from . import graph,semantics
 
 class Service:
     def __init__(self,db):
@@ -75,8 +75,14 @@ class Service:
                     save({**prior,"status":"out_of_scope","sha256":None},prior,"scope_hidden" if prior["status"]!="out_of_scope" else "unchanged")
                 else:
                     save({**prior,"status":"deleted"},prior,"deleted")
+            prior_gen=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
+            prior_graph=graph.status(c,rid)
+            if prior_gen and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
+                c.rollback()
+                return {"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
+            semantics.invalidate(c,rid,rev)
             c.commit()
             return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"graph":graph_result}
         except BaseException:

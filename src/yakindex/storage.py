@@ -3,6 +3,8 @@ import sqlite3
 from pathlib import Path
 import os
 from .graph import SCHEMA as GRAPH_SCHEMA
+from .semantics import SCHEMA as SEMANTIC_SCHEMA
+from .jobs import SCHEMA as JOB_SCHEMA
 
 SCHEMA = """
 CREATE TABLE project(id TEXT PRIMARY KEY,name TEXT NOT NULL,repo_identity TEXT,created_at TEXT NOT NULL);
@@ -35,7 +37,15 @@ def connect(db):
         if version==1:
             for stmt in GRAPH_SCHEMA.split(";"):
                 if stmt.strip(): c.execute(stmt)
-        elif version!=2:
+            version=2
+        if version==2:
+            for stmt in SEMANTIC_SCHEMA.split(";"):
+                if stmt.strip(): c.execute(stmt)
+            version=3
+        if version==3:
+            for stmt in JOB_SCHEMA.split(";"):
+                if stmt.strip(): c.execute(stmt)
+        elif version!=4:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

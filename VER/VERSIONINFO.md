@@ -6,6 +6,7 @@ Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
 Stage 2: DONE | [record](2/VERSIONINFO.md)
-Stages 3-6: NOT_STARTED
+Stage 3: DONE | [record](3/VERSIONINFO.md)
+Stages 4-6: NOT_STARTED
 Publication: base remote only; development LOCAL_ONLY
 Customer acceptance: NOT_ACCEPTED

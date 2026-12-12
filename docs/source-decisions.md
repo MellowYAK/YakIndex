@@ -13,3 +13,4 @@ Stage 0, owner handoff 1.0. All external source projects remain read-only.
 No upstream proprietary source is incorporated. Reuse decisions will be extended with precise provenance as each stage requires it. Graphify selection and notices are mandatory before Stage 2 completion.
 
 Stage 2 watcher: KEEP one periodic Git/FS reconciliation loop, no Graphify watcher. SQLite FTS5 search, incoming traversal. Graphify derived cache is external to repo; canonical graph is SQLite. Unresolved dynamic calls may be absent; unknown endpoints counted. No runtime capability claims.
+Stage 3: ADAPT APC living_manual_v2 hash 945B873A76993C1D225C6433879286A26B6A8724A879346E6104C1C181B4E1A5 (feature grouping/correlation dedup) and Codex component_analysis hash 871951A40BD51F09108678268E5AC5346E4F45DC3A6CABDC587BA29D287B7472 (bounded source evidence). KEEP official MCP SDK 2.3.0, FastAPI 0.168.0, Uvicorn 0.56.0, exact dependency lock. No internal agent.
