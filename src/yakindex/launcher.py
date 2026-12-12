@@ -28,8 +28,13 @@ def request(state, path, method="GET"):
         return json.load(resp)
 
 def describe(state):
-    return {"version":__version__,"pid":state["pid"],"port":state["port"],
-            "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if ready(state) else "UNREACHABLE"}
+    identity=None
+    try:
+        candidate=request(state,"instance")
+        if candidate.get("instance_id")==state["instance_id"]:identity=candidate
+    except (OSError,ValueError,KeyError):pass
+    return {"version":identity.get("version") if identity else None,"launcher_version":__version__,"pid":state["pid"],"port":state["port"],
+            "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if identity else "UNREACHABLE"}
 
 def serve(db,port):
     from .api import create_app
@@ -59,7 +64,7 @@ def ready(state):
     except (OSError,ValueError,KeyError):return False
 
 def main():
-    p=argparse.ArgumentParser(prog="yakindex-launch");p.add_argument("action",choices=["start","status","stop","serve"])
+    p=argparse.ArgumentParser(prog="yakindex-launch");p.add_argument("action",choices=["start","status","stop","open","serve"])
     p.add_argument("--db",type=Path,default=default_db());p.add_argument("--port",type=int,default=8765);p.add_argument("--no-browser",action="store_true")
     a=p.parse_args()
     if not 1024<=a.port<=65535:p.error("Port must be 1024..65535")
@@ -68,6 +73,10 @@ def main():
     state=read_state(statefile)
     if a.action=="status":
         print(json.dumps(describe(state) if state else {"version":__version__,"state":"STOPPED"}));return
+    if a.action=="open":
+        if not state or not ready(state):raise SystemExit("Owned server not reachable")
+        if not webbrowser.open(f"http://127.0.0.1:{state['port']}/#token={state['token']}"):raise SystemExit("Browser launch failed")
+        print(json.dumps(describe(state)));return
     if a.action=="stop":
         if not state:print(json.dumps({"state":"STOPPED"}));return
         if not ready(state):raise SystemExit("State exists but owned server is not reachable. No process was killed.")

@@ -8,7 +8,7 @@ def default_dir(version):
     return base/"YakIndex"/"app"/version
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--python",default=sys.executable);p.add_argument("--install-dir",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--python",default=sys.executable);p.add_argument("--install-dir",type=Path);p.add_argument("--no-shortcut",action="store_true");a=p.parse_args()
     source=Path(__file__).resolve().parent
     manifest=json.loads((source/"manifest.json").read_text(encoding="utf-8-sig"))
     version=manifest["version"]
@@ -28,8 +28,10 @@ def main():
     subprocess.run([str(vp),"-m","pip","install","-r",str(source/"requirements.lock")],check=True)
     subprocess.run([str(vp),"-m","pip","install","--no-deps",str(source/wheels[0]["name"])],check=True)
     subprocess.run([str(vp),"-m","pip","check"],check=True)
-    for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
+    for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","YakIndex-Tray.ps1","YakIndex-Shortcut.ps1","YakIndex.ico","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
         shutil.copy2(source/name,target/name)
     (target/"installed.json").write_text(json.dumps({"version":version,"source_commit":manifest["source_commit"],"wheel_sha256":wheels[0]["sha256"],"install_dir":str(target),"installed_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
+    if os.name=="nt" and not a.no_shortcut:
+        subprocess.run(["powershell.exe","-NoProfile","-STA","-File",str(target/"YakIndex-Shortcut.ps1")],check=True)
     print(f"Installed {version} to {target}")
 if __name__=="__main__":main()
