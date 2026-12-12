@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a1
+Development version: 0.1.0a2
 Active verified product: NONE
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

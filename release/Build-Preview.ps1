@@ -40,8 +40,8 @@ Get-Content docs/licenses/graphify/NOTICE | Set-Content -Encoding UTF8 (Join-Pat
 # Include all wheel and top-level installer inputs, plus integration documentation in archive.
 $items=@(Get-ChildItem -LiteralPath $bundle -File|ForEach-Object {@{name=$_.Name;sha256=(Get-FileHash $_.FullName).Hash.ToLower();bytes=$_.Length}})
 $utf=New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText((Join-Path $bundle 'manifest.json'),(@{version='0.1.0a1';source_commit=$head;files=$items}|ConvertTo-Json -Depth 6),$utf)
-$zip=Join-Path $out 'YakIndex-0.1.0a1-windows-x64.zip'
+[IO.File]::WriteAllText((Join-Path $bundle 'manifest.json'),(@{version='0.1.0a2';source_commit=$head;files=$items}|ConvertTo-Json -Depth 6),$utf)
+$zip=Join-Path $out 'YakIndex-0.1.0a2-windows-x64.zip'
 Compress-Archive -Path (Join-Path $bundle '*') -DestinationPath $zip
 Set-Location $root
 Write-Output "SOURCE_COMMIT=$head"

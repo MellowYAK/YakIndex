@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Python,[string]$InstallDir=(Join-Path $env:LOCALAPPDATA 'YakIndex/app/0.1.0a1'))
+param([Parameter(Mandatory=$true)][string]$Python,[string]$InstallDir=(Join-Path $env:LOCALAPPDATA 'YakIndex/app/0.1.0a2'))
 $ErrorActionPreference='Stop'
 $source=$PSScriptRoot
 $manifest=Get-Content -Raw -Encoding UTF8 (Join-Path $source 'manifest.json')|ConvertFrom-Json

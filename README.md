@@ -1,14 +1,14 @@
 # YakIndex
 
-Standalone local-first project intelligence for Windows, preview **0.1.0a1**. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
+Standalone local-first project intelligence for Windows, preview **0.1.0a2**. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
 
 ## Install and start (Windows)
 Download/extract the release ZIP. Python 3.12 x64 and Git are prerequisites. The installer verifies the bundled artifact manifest and installs the exact dependency lock into an isolated venv. Network is used only to obtain dependencies.
 
 ```powershell
 .\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a1\Start-YakIndex.ps1"
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a1\Stop-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a2\Start-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a2\Stop-YakIndex.ps1"
 ```
 
 Use -InstallDir to choose a new installation directory. The launcher binds only 127.0.0.1 and opens the local browser with a random session token. The database defaults to LocalAppData/YakIndex/index.sqlite3, outside source and installed version directories. Uninstall explicitly with -ConfirmRemove; data outside the installation is retained. No automatic upgrade, no deletion of old installations. Back up first.
