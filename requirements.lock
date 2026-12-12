@@ -1,0 +1,3 @@
+# Bootstrap runtime dependencies: none (Python stdlib).
+# Python baseline: CPython 3.12.16.
+# Git baseline: 2.55.0.windows.3.
