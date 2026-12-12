@@ -1,0 +1,96 @@
+"""Owner-local launch/stop lifecycle. Only loopback, no agent dependency."""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import time
+import urllib.request
+import webbrowser
+from .storage import default_db
+from . import __version__
+
+def state_path(db):
+    return db.resolve().parent / (db.name + ".run.json")
+
+def read_state(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+def request(state, path, method="GET"):
+    req=urllib.request.Request(
+        f"http://127.0.0.1:{state['port']}/api/v1/{path}",
+        data=b"{}" if method=="POST" else None, method=method,
+        headers={"Authorization":"Bearer "+state["token"],"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=2) as resp:
+        return json.load(resp)
+
+def describe(state):
+    return {"version":__version__,"pid":state["pid"],"port":state["port"],
+            "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if ready(state) else "UNREACHABLE"}
+
+def serve(db,port):
+    from .api import create_app
+    import uvicorn
+    db=db.resolve();db.parent.mkdir(parents=True,exist_ok=True)
+    p=state_path(db);state={"pid":os.getpid(),"port":port,"token":secrets.token_urlsafe(48),"instance_id":secrets.token_hex(16)}
+    # Exclusive ownership. A stale state is not silently overwritten.
+    with p.open("x",encoding="utf-8") as f:json.dump(state,f)
+    try:
+        app=create_app(db,state["token"],port)
+        server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=port,log_level="warning"))
+        # Register routes before catch-all static mount.
+        from fastapi.routing import APIRoute
+        async def identity():
+            return {"instance_id":state["instance_id"],"version":__version__}
+        async def shutdown():
+            server.should_exit=True
+            return {"instance_id":state["instance_id"],"state":"STOPPING"}
+        app.router.routes.insert(0,APIRoute("/api/v1/instance",identity,methods=["GET"]))
+        app.router.routes.insert(0,APIRoute("/api/v1/shutdown",shutdown,methods=["POST"]))
+        server.run()
+    finally:
+        if read_state(p)==state:p.unlink(missing_ok=True)
+
+def ready(state):
+    try:return request(state,"instance").get("instance_id")==state["instance_id"]
+    except (OSError,ValueError,KeyError):return False
+
+def main():
+    p=argparse.ArgumentParser(prog="yakindex-launch");p.add_argument("action",choices=["start","status","stop","serve"])
+    p.add_argument("--db",type=Path,default=default_db());p.add_argument("--port",type=int,default=8765);p.add_argument("--no-browser",action="store_true")
+    a=p.parse_args()
+    if not 1024<=a.port<=65535:p.error("Port must be 1024..65535")
+    db=a.db.resolve();statefile=state_path(db)
+    if a.action=="serve":serve(db,a.port);return
+    state=read_state(statefile)
+    if a.action=="status":
+        print(json.dumps(describe(state) if state else {"version":__version__,"state":"STOPPED"}));return
+    if a.action=="stop":
+        if not state:print(json.dumps({"state":"STOPPED"}));return
+        if not ready(state):raise SystemExit("State exists but owned server is not reachable. No process was killed.")
+        response=request(state,"shutdown","POST")
+        if response.get("instance_id")!=state["instance_id"]:raise SystemExit("Instance mismatch")
+        for _ in range(300):
+            if not statefile.exists():print(json.dumps({"state":"STOPPED"}));return
+            time.sleep(.1)
+        raise SystemExit("Stop requested, but shutdown not yet confirmed")
+    if state:
+        if not ready(state):raise SystemExit("Stale or starting run record; inspect it locally. No overwrite.")
+    else:
+        db.parent.mkdir(parents=True,exist_ok=True)
+        logs=db.parent/"logs";logs.mkdir(exist_ok=True)
+        with (logs/"server.log").open("ab") as log:
+            child=subprocess.Popen([sys.executable,"-m","yakindex.launcher","serve","--db",str(db),"--port",str(a.port)],
+                                   stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        for _ in range(200):
+            if child.poll() is not None:raise SystemExit("Server exited; inspect local server.log")
+            state=read_state(statefile)
+            if state and state["pid"]==child.pid and ready(state):break
+            time.sleep(.1)
+        else:raise SystemExit("Server readiness not confirmed; inspect local status")
+    if not a.no_browser:webbrowser.open(f"http://127.0.0.1:{state['port']}/#token={state['token']}")
+    print(json.dumps(describe(state)))
+
+if __name__=="__main__":main()

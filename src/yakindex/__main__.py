@@ -15,7 +15,9 @@ def main():
     init.add_argument("--name")
     init.add_argument("--project-id")
     subs.add_parser("projects")
-    for cmd in ("index","status","files","graph","search","impact","watch"):
+    subs.add_parser("doctor")
+    serve=subs.add_parser("serve");serve.add_argument("--port",type=int,default=8765)
+    for cmd in ("index","status","files","graph","search","impact","watch","export"):
         sub=subs.add_parser(cmd)
         sub.add_argument("root_id")
         if cmd=="search":sub.add_argument("query")
@@ -29,6 +31,20 @@ def main():
         try:watch(args.db,args.root_id,args.interval,on_result=lambda r:print(json.dumps(r),flush=True))
         except KeyboardInterrupt:pass
         return
+    if args.command=="serve":
+        from .launcher import serve
+        serve(args.db,args.port);return
+    if args.command=="doctor":
+        import importlib.metadata as md,sys
+        from . import __version__
+        from .storage import connect
+        c=connect(args.db)
+        try: print(json.dumps({"version":__version__,"python":sys.version,"schema":c.execute("PRAGMA user_version").fetchone()[0],"integrity":c.execute("PRAGMA integrity_check").fetchone()[0],"graphify":md.version("graphifyy"),"mcp":md.version("mcp"),"ui_bundled":(Path(__file__).parent/"web_static"/"index.html").is_file()},indent=2))
+        finally:c.close()
+        return
+    if args.command=="export":
+        from .access import Access
+        print(json.dumps(Access(args.db,[args.root_id]).call("export",args.root_id),ensure_ascii=True,indent=2));return
     svc=Service(args.db)
     try:
         if args.command=="init": result=svc.register(args.root,args.name,args.project_id)
