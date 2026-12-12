@@ -1,5 +1,5 @@
-﻿# Stage 6 - Packaging, integration and publication
-Status: IN_PROGRESS
+# Stage 6 - Packaging, integration and publication
+Status: PREVIEW_PUBLISHED (final acceptance pending)
 Base: 298baaafc80b40c28a6d025ceb12bc4bb263e2f0
 Scope: YI-14/15 preview build and installation independent of MellowCodex runtime. Customer acceptance pending; stage5 advanced gaps remain.
 NEXT: lock build dependencies, build wheel and Windows installer, verify installation and external API/MCP, authorized external project read-only, Git publication.
@@ -8,3 +8,4 @@ a1 installed and indexed successfully; launcher readiness failed: Windows venv w
 Owner requirement: Windows AND Linux. Shared wheel/build/installer; pywin32 conditional, XDG data directory, POSIX private launch state and detached session. Linux runtime not yet available (Docker engine stopped; no general WSL distro). a2 built but not installed; a3 supersedes it for cross-platform acceptance. No final release claimed.
 Windows a3 installed acceptance PASS 11/11, task 52c16e65def9445bae46563d20bfb469, source 0d2954119abddd58199023f4987da1dae5a3e6a5; report SHA256 05f91a48dea8994e0ca576a3b26ee929302d947cf81920bf8a44c85683bfccaf; installed self map 72 assets/265 nodes/900 edges. Linux NOT_RUN. Universal ZIP SHA256 d928f1007669ba3dea5cae66f24ef463f5d155b886bd092be8384a867d37f07f.
 Cross-platform CI PASS, both jobs completed, https://github.com/MellowYAK/YakIndex/actions/runs/48999325159, HEAD 189571b06d4c16c214ea0eb00a47ce44a5bd05c2 (only VER differs from build commit 0d2954119abddd58199023f4987da1dae5a3e6a5). Ubuntu 12/12 actual installed checks, evidence SHA256 884f4f936819e306edaf73c077176462c3f9df332bc87470f5e2c512e670c543; hosted Windows 11/11, evidence SHA256 6fd106a6b9565fca1054f18cff3636026ec174626705b979b422497d5b74c1b0. Linux full interactive browser controls and uninstall not yet tested. No customer acceptance.
+Published v0.1.0a3 prerelease with shared Windows/Linux ZIP; GitHub uploaded digest matches exact local ZIP. URL https://github.com/MellowYAK/YakIndex/releases/tag/v0.1.0a3. Remaining: advanced UI/control coverage and functional mapping, Linux interactive GUI and removal, Windows removal, direct remote MCP and actual independent consumer integration acceptance, final customer approval. NEXT first incomplete condition: advanced file tree and project-wide filters, then update self map and test affected controls only. No 1.0 claim.
