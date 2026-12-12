@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a5 (published MVP prerelease)
+Development version: 0.1.0a6 (managed HTTP MCP candidate)
 Active preview: 0.1.0a5; Windows installed and running, actual YakRelay pilot verified; dedicated Linux a5 and owner acceptance pending. Previous a3 Ubuntu hosted acceptance 12/12.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

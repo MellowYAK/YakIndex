@@ -37,6 +37,8 @@ $script:child=$null
 $script:action=''
 $script:version='unknown'
 $script:state='STARTING'
+$script:mcpState='STOPPED'
+$script:mcpConfigured=$false
 $logs=Join-Path (Split-Path $Db) 'logs'
 [void](New-Item -ItemType Directory -Force $logs)
 $logPath=Join-Path $logs 'tray.log'
@@ -50,26 +52,65 @@ function Refresh-Tray {
     $start.Enabled=(!$script:busy -and $script:state -eq 'STOPPED')
     $open.Enabled=(!$script:busy -and $script:state -eq 'ACTIVE')
     $stop.Enabled=(!$script:busy -and $script:state -eq 'ACTIVE')
+    try{
+        $mcp=(& $Python -m yakindex.mcp_control status --db $Db 2>&1 | Out-String | ConvertFrom-Json)
+        $script:mcpState=$mcp.state;$script:mcpConfigured=$mcp.configured
+        $mcpTitle.Text="MCP HTTP: $($mcp.state)" + $(if($mcp.configured){" ($($mcp.role))"})
+    }catch{$script:mcpState='UNKNOWN';$mcpTitle.Text='MCP HTTP: UNKNOWN'}
+    $mcpStart.Enabled=(!$script:busy -and $script:mcpState -eq 'STOPPED' )
+    $mcpStop.Enabled=(!$script:busy -and $script:mcpState -eq 'ACTIVE')
+    $mcpAddress.Enabled=$script:mcpConfigured
+    $mcpConfig.Enabled=$script:mcpConfigured
+    $mcpSettings.Enabled=(!$script:busy -and $script:mcpState -eq 'STOPPED')
     $exit.Enabled=!$script:busy
 }
 function Begin-Action([string]$action){
     if($script:busy){return}
     $script:busy=$true;$script:action=$action
     $psi=New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName=$Python;$psi.Arguments='-m yakindex.launcher '+$action+' --db "'+$Db+'" --port '+$Port+' --no-browser'
+    $psi.FileName=$Python
+    if($action.StartsWith('mcp-')){$psi.Arguments='-m yakindex.mcp_control '+$action.Substring(4)+' --db "'+$Db+'"'}else{$psi.Arguments='-m yakindex.launcher '+$action+' --db "'+$Db+'" --port '+$Port+' --no-browser'}
     $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
     try{$script:child=[Diagnostics.Process]::Start($psi);$script:out=$script:child.StandardOutput.ReadToEndAsync();$script:err=$script:child.StandardError.ReadToEndAsync()}catch{$script:busy=$false;$script:child=$null;Log $_.Exception.Message}
     Refresh-Tray
 }
 function Open-Gui {if($script:state -eq 'ACTIVE'){Begin-Action 'open'}}
-function Exit-Tray { $script:exiting=$true; if($script:state -eq 'STOPPED'){[Windows.Forms.Application]::ExitThread()}else{Begin-Action 'stop'} }
+function Exit-Tray { $script:exiting=$true; if($script:state -eq 'STOPPED' -and $script:mcpState -eq 'STOPPED'){[Windows.Forms.Application]::ExitThread()}else{Begin-Action 'stop'} }
+function Configure-Mcp {
+    try{
+        $roots=@((& $Python -m yakindex --db $Db projects | Out-String | ConvertFrom-Json))
+        if($LASTEXITCODE -ne 0 -or !$roots.Count){[void][Windows.Forms.MessageBox]::Show('Register a project before enabling MCP.','YakIndex');return}
+        $old=(& $Python -m yakindex.mcp_control status --db $Db | Out-String | ConvertFrom-Json)
+        $form=New-Object Windows.Forms.Form;$form.Text='YakIndex MCP settings';$form.Size=New-Object Drawing.Size(560,390);$form.StartPosition='CenterScreen';$form.TopMost=$true
+        $hint=New-Object Windows.Forms.Label;$hint.Text='Select allowed projects. Local HTTP only; no public exposure.';$hint.SetBounds(12,12,520,25);$form.Controls.Add($hint)
+        $list=New-Object Windows.Forms.CheckedListBox;$list.CheckOnClick=$true;$list.SetBounds(12,42,520,190);$form.Controls.Add($list)
+        foreach($r in $roots){[void]$list.Items.Add($r.path,($old.roots -contains $r.id))}
+        $role=New-Object Windows.Forms.ComboBox;$role.DropDownStyle='DropDownList';$role.SetBounds(12,245,160,28);[void]$role.Items.AddRange(@('read','write','review'));$role.SelectedItem=if($old.role){$old.role}else{'read'};$form.Controls.Add($role)
+        $label=New-Object Windows.Forms.Label;$label.Text='read / write proposals / review and restore';$label.SetBounds(182,248,350,25);$form.Controls.Add($label)
+        $ok=New-Object Windows.Forms.Button;$ok.Text='Save scope';$ok.SetBounds(12,285,135,30);$ok.DialogResult=[Windows.Forms.DialogResult]::OK;$form.Controls.Add($ok);$form.AcceptButton=$ok
+        $cancel=New-Object Windows.Forms.Button;$cancel.Text='Cancel';$cancel.SetBounds(158,285,100,30);$cancel.DialogResult=[Windows.Forms.DialogResult]::Cancel;$form.Controls.Add($cancel);$form.CancelButton=$cancel
+        if($form.ShowDialog() -eq [Windows.Forms.DialogResult]::OK){
+            if(!$list.CheckedIndices.Count){throw 'Select at least one project'}
+            $argv=@('-m','yakindex.mcp_control','configure','--db',$Db,'--role',[string]$role.SelectedItem)
+            foreach($i in $list.CheckedIndices){$argv+=@('--root',[string]$roots[$i].id)}
+            $out=& $Python @argv 2>&1;if($LASTEXITCODE -ne 0){throw ($out -join "`n")}
+        }
+    }catch{Log $_.Exception.Message;[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'YakIndex MCP')}finally{if($form){$form.Dispose()};Refresh-Tray}
+}
 try{
     $title=Item 'YakIndex - STARTING' $null;$title.Enabled=$false
     $start=Item 'Start engine' {Begin-Action 'start'}
     $open=Item 'Open graphical interface' {Open-Gui}
     $stop=Item 'Stop engine' {Begin-Action 'stop'}
     [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
-    $cli=Item 'Open CLI' {
+    $mcpTitle=Item 'MCP HTTP: STOPPED' $null;$mcpTitle.Enabled=$false
+    $mcpSettings=Item 'MCP settings (projects / permissions)' {Configure-Mcp}
+    $mcpStart=Item 'Start MCP server' {if(!$script:mcpConfigured){Configure-Mcp};if($script:mcpConfigured){Begin-Action 'mcp-start'}}
+    $mcpStop=Item 'Stop MCP server' {Begin-Action 'mcp-stop'}
+    $mcpAddress=Item 'Copy MCP endpoint URL' {try{$m=(& $Python -m yakindex.mcp_control status --db $Db | Out-String | ConvertFrom-Json);if($m.url){[Windows.Forms.Clipboard]::SetText($m.url)}}catch{Log $_.Exception.Message}}
+    $mcpConfig=Item 'Open MCP configuration folder' {Start-Process explorer.exe -ArgumentList ('"'+(Split-Path $Db)+'"')}
+    [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+    $cli=Item 'Open CLI'  {
         $bin=(Split-Path $Python).Replace("'","''");$database=$Db.Replace("'","''")
         $command="`$env:PATH='$bin;'+`$env:PATH; function yi { yakindex --db '$database' @args }; yi --help"
         $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))

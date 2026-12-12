@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yakindex"
-version = "0.1.0a5"
+version = "0.1.0a6"
 requires-python = "==3.12.*"
 dependencies = ["graphifyy==0.9.129", "mcp==2.3.0", "fastapi==0.168.0", "uvicorn==0.56.0", "watchdog==6.0.0"]
 description = "Local-first project intelligence"
@@ -13,6 +13,7 @@ readme = "README.md"
 [project.scripts]
 yakindex = "yakindex.__main__:main"
 yakindex-mcp = "yakindex.mcp_server:main"
+yakindex-mcp-control = "yakindex.mcp_control:main"
 yakindex-launch = "yakindex.launcher:main"
 
 [tool.setuptools.packages.find]

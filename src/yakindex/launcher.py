@@ -78,6 +78,8 @@ def main():
         if not webbrowser.open(f"http://127.0.0.1:{state['port']}/#token={state['token']}"):raise SystemExit("Browser launch failed")
         print(json.dumps(describe(state)));return
     if a.action=="stop":
+        from .mcp_control import stop as stop_mcp
+        stop_mcp(db)
         if not state:print(json.dumps({"state":"STOPPED"}));return
         if not ready(state):raise SystemExit("State exists but owned server is not reachable. No process was killed.")
         response=request(state,"shutdown","POST")

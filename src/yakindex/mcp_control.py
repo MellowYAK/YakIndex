@@ -1,0 +1,93 @@
+"""Opt-in owner-local MCP listener. Independent from local engine and stdio."""
+import argparse,json,os,secrets,subprocess,sys,time,tempfile,urllib.request
+from pathlib import Path
+from .storage import default_db
+from . import __version__
+
+def paths(db):return db.with_name(db.name+'.mcp-config.json'),db.with_name(db.name+'.mcp-run.json')
+def load(p):return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+def private_write(p,data,exclusive=False):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    if exclusive:
+        with os.fdopen(os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w',encoding='utf-8') as f:json.dump(data,f)
+        return
+    fd,tmp=tempfile.mkstemp(prefix='.mcp-config-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as f:json.dump(data,f);f.flush();os.fsync(f.fileno())
+        os.replace(tmp,p)
+    finally:Path(tmp).unlink(missing_ok=True)
+def configure(db,roots,role,port):
+    config,run=paths(db)
+    if run.exists():raise ValueError('Stop managed MCP before changing scope')
+    if not roots or role not in {'read','write','review'} or not 1024<=port<=65535:raise ValueError('Explicit root scope, role and port required')
+    from .service import Service
+    svc=Service(db)
+    try:
+        for rid in roots:svc.root(rid)
+    finally:svc.close()
+    private_write(config,{'roots':sorted(set(roots)),'role':role,'port':port,'token':secrets.token_urlsafe(48)})
+    return status(db)
+def control(s,action):
+    req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/_yakindex/{action}",data=b'{}' if action=='shutdown' else None,headers={'Authorization':'Bearer '+s['control_token']},method='POST' if action=='shutdown' else 'GET')
+    with urllib.request.urlopen(req,timeout=2) as r:return json.load(r)
+def identity(s):
+    try:
+        v=control(s,'instance');return v if v.get('instance_id')==s['instance_id'] else None
+    except (OSError,ValueError,KeyError):return None
+def status(db):
+    cp,rp=paths(db);c=load(cp);s=load(rp);i=identity(s) if s else None
+    return {'state':'ACTIVE' if i else 'UNREACHABLE' if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'transport':'streamable-http','stdio':'independent on-demand local clients'}
+def serve(db):
+    from .mcp_server import build,Bearer
+    from .access import Access
+    import uvicorn
+    cp,rp=paths(db);c=load(cp)
+    if not c:raise ValueError('Configure MCP scope first')
+    s={'pid':os.getpid(),'port':c['port'],'instance_id':os.environ.pop('YAKINDEX_MCP_INSTANCE',None) or secrets.token_hex(16),'control_token':secrets.token_urlsafe(48)}
+    private_write(rp,s,True)
+    try:
+        m=build(Access(db,c['roots'],c['role']));app=Bearer(m.streamable_http_app(host='127.0.0.1',max_sessions=16,max_request_body_size=131072),c['token'],c['port'])
+        async def wrapped(scope,receive,send):
+            if scope['type']=='http' and scope.get('path','').startswith('/_yakindex/'):
+                h=dict(scope['headers']);host=h.get(b'host',b'');origin=h.get(b'origin');allowed={f"127.0.0.1:{c['port']}".encode(),f"localhost:{c['port']}".encode()}
+                valid=host in allowed and (not origin or origin in {b'http://'+x for x in allowed}) and secrets.compare_digest(h.get(b'authorization',b''),b'Bearer '+s['control_token'].encode())
+                code=403;data={'error':'Forbidden'}
+                if valid and scope['path']=='/_yakindex/instance' and scope['method']=='GET':code=200;data={'instance_id':s['instance_id'],'version':__version__,'roots':c['roots'],'role':c['role']}
+                elif valid and scope['path']=='/_yakindex/shutdown' and scope['method']=='POST':code=200;data={'instance_id':s['instance_id'],'state':'STOPPING'};server.should_exit=True
+                await send({'type':'http.response.start','status':code,'headers':[(b'content-type',b'application/json')]});await send({'type':'http.response.body','body':json.dumps(data).encode()});return
+            await app(scope,receive,send)
+        server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',timeout_graceful_shutdown=20));server.run()
+    finally:
+        if load(rp)==s:rp.unlink(missing_ok=True)
+def start(db):
+    cp,rp=paths(db);c=load(cp);s=load(rp)
+    if not c:raise ValueError('Configure MCP scope first')
+    if s:
+        if not identity(s):raise ValueError('Existing MCP state unreachable; inspect, no process killed')
+        return status(db)
+    logs=db.parent/'logs';logs.mkdir(parents=True,exist_ok=True);instance=secrets.token_hex(16)
+    with (logs/'mcp.log').open('ab') as log:
+        p=subprocess.Popen([sys.executable,'-m','yakindex.mcp_control','serve','--db',str(db)],env=dict(os.environ,YAKINDEX_MCP_INSTANCE=instance),stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
+    for _ in range(150):
+        if p.poll() is not None:raise ValueError('MCP exited; inspect mcp.log')
+        s=load(rp)
+        if s and s['instance_id']==instance and identity(s):return status(db)
+        time.sleep(.1)
+    raise ValueError('MCP readiness not confirmed')
+def stop(db):
+    _,rp=paths(db);s=load(rp)
+    if not s:return status(db)
+    if not identity(s):raise ValueError('Owned MCP unreachable; no process killed')
+    if control(s,'shutdown').get('instance_id')!=s['instance_id']:raise ValueError('MCP identity mismatch')
+    for _ in range(300):
+        if not rp.exists():return status(db)
+        time.sleep(.1)
+    raise ValueError('MCP shutdown not confirmed')
+def main():
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int,default=8766);a=p.parse_args();db=a.db.resolve()
+    try:
+        if a.action=='serve':serve(db);return
+        result=configure(db,a.root,a.role,a.port) if a.action=='configure' else {'start':start,'stop':stop,'status':status}[a.action](db)
+        print(json.dumps(result,ensure_ascii=True))
+    except (ValueError,OSError,KeyError) as exc:raise SystemExit(str(exc))
+if __name__=='__main__':main()
