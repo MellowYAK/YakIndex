@@ -56,7 +56,18 @@ def connect(db):
             c.execute('CREATE TABLE ui_control(control_id TEXT PRIMARY KEY,definition TEXT NOT NULL)')
             c.execute('CREATE TABLE ui_control_check(control_id TEXT NOT NULL REFERENCES ui_control(control_id),source_sha256 TEXT NOT NULL,artifact_sha256 TEXT NOT NULL,test_date TEXT NOT NULL,result TEXT NOT NULL,actual TEXT NOT NULL,PRIMARY KEY(control_id,source_sha256,artifact_sha256))')
             c.execute('PRAGMA user_version=6')
-        elif version!=6:
+            version=6
+        if version==6:
+            c.execute('CREATE TABLE fs_event(id INTEGER PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),session_id TEXT NOT NULL,event_type TEXT NOT NULL,path TEXT,dest_path TEXT,observed_at TEXT NOT NULL,detail TEXT NOT NULL)')
+            c.execute('CREATE INDEX fs_event_root ON fs_event(root_id,id)')
+            c.execute('PRAGMA user_version=7')
+            version=7
+        if version==7:
+            c.execute('CREATE TABLE analysis_coverage(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),asset_id TEXT NOT NULL REFERENCES asset(id),sha256 TEXT NOT NULL,state TEXT NOT NULL,note TEXT NOT NULL,actor TEXT NOT NULL,recorded_at TEXT NOT NULL)')
+            c.execute('CREATE INDEX coverage_asset ON analysis_coverage(root_id,asset_id,sha256)')
+            c.execute('PRAGMA user_version=8')
+            version=8
+        if version!=8:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

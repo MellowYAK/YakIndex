@@ -18,6 +18,7 @@ def main():
     pkg=src/"src"/"yakindex"
     shutil.copytree(src/"ui"/"dist",pkg/"web_static")
     shutil.copytree(src/"docs"/"licenses"/"graphify",pkg/"notices")
+    shutil.copy2(src/"integration"/"AGENT_INSTRUCTIONS.md",pkg/"agent_instructions.md")
     bundle=out/"bundle";bundle.mkdir()
     run(sys.executable,"-m","pip","wheel","--no-deps","--no-build-isolation","--wheel-dir",bundle,".",cwd=src)
     for path in (src/"installer").iterdir():

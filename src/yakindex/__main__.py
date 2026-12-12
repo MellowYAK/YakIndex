@@ -16,6 +16,17 @@ def main():
     init.add_argument("--project-id")
     subs.add_parser("projects")
     subs.add_parser("doctor")
+    subs.add_parser("agent-instructions")
+    configure=subs.add_parser("agent-config")
+    configure.add_argument("--root",action="append",required=True)
+    configure.add_argument("--role",choices=["read","write","review"],default="read")
+    from .access import Access,READ,WRITE,REVIEW
+    invoke=subs.add_parser("call",help="Call the shared YakIndex operation contract")
+    invoke.add_argument("operation",choices=sorted(READ|WRITE|REVIEW))
+    invoke.add_argument("--root")
+    inputs=invoke.add_mutually_exclusive_group()
+    inputs.add_argument("--args-json",default="{}")
+    inputs.add_argument("--args-file",type=Path)
     serve=subs.add_parser("serve");serve.add_argument("--port",type=int,default=8765)
     for cmd in ("index","status","files","graph","search","impact","watch","export"):
         sub=subs.add_parser(cmd)
@@ -24,6 +35,22 @@ def main():
         if cmd=="impact":sub.add_argument("node_id")
         if cmd=="watch":sub.add_argument("--interval",type=float,default=2)
     args=parser.parse_args()
+    if args.command in {"agent-instructions","agent-config"}:
+        from .onboarding import instructions,config
+        try:
+            if args.command=="agent-instructions":print(instructions().encode("ascii","backslashreplace").decode("ascii"))
+            else:print(json.dumps(config(args.db,args.root,args.role),ensure_ascii=True,indent=2))
+        except ValueError as exc:parser.error(str(exc))
+        return
+    if args.command=="call":
+        try:
+            params=json.loads(args.args_file.read_text(encoding="utf-8") if args.args_file else args.args_json)
+            if not isinstance(params,dict):raise ValueError("Arguments must be a JSON object")
+            result=Access(args.db,[],"owner").call(args.operation,args.root,**params)
+        except (ValueError,OSError,TypeError) as exc:parser.error(str(exc))
+        print(json.dumps(result,ensure_ascii=True,indent=2))
+        if result["status"]!="ok":raise SystemExit(1)
+        return
     if args.command=="init" and args.db.resolve().is_relative_to(args.root.resolve()):
         parser.error("Database must be outside source root")
     if args.command=="watch":

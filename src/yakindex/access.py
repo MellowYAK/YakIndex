@@ -3,9 +3,9 @@ from .service import Service
 from . import semantics,graph,jobs,ledger
 from .workspace import uid
 
-READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history"}
+READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list"}
 WRITE={"analysis_next","analysis_submit","evidence_record"}
-REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record"}
+REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -26,7 +26,36 @@ class Access:
                     result={**svc.status(rid),"graph":graph.status(svc.conn,rid),"semantic":dict(svc.conn.execute("SELECT semantic_state,count(*) FROM capability WHERE root_id=? GROUP BY semantic_state",(rid,)).fetchall())}
                 elif op=="files_list":
                     offset=max(0,int(args.get("offset",0)));limit=min(200,max(1,int(args.get("limit",50))))
-                    rows=svc.assets(rid);result={"items":rows[offset:offset+limit],"next_cursor":offset+limit if offset+limit<len(rows) else None}
+                    query=str(args.get("query") or "").casefold()
+                    kind=args.get("kind") or "all";state=args.get("state") or "all"
+                    directory=str(args.get("directory") or "").strip("/")
+                    if "\\" in directory or any(x in {".",".."} for x in directory.split("/")):raise ValueError("Invalid directory")
+                    rows=svc.assets(rid,include_deleted=state=="deleted")
+                    rows=[r for r in rows if query in r["path"].casefold() and (kind=="all" or r["kind"]==kind) and (state=="all" or r["status"]==state)]
+                    prefix=directory+"/" if directory else ""
+                    rows=[r for r in rows if r["path"].startswith(prefix)]
+                    folders={}
+                    for r in rows:
+                        suffix=r["path"][len(prefix):]
+                        if "/" in suffix:
+                            name=suffix.split("/",1)[0];folders[name]=folders.get(name,0)+1
+                    if args.get("direct_only"):rows=[r for r in rows if "/" not in r["path"][len(prefix):]]
+                    result={"items":rows[offset:offset+limit],"total":len(rows),"directories":[{"path":prefix+n,"count":v} for n,v in sorted(folders.items())],"next_cursor":offset+limit if offset+limit<len(rows) else None}
+                elif op=="transient_list":
+                    offset=max(0,int(args.get("offset",0)));limit=min(200,max(1,int(args.get("limit",50))))
+                    query=str(args.get("query") or "").casefold()
+                    rows=[dict(r) for r in svc.conn.execute("""WITH paths AS (SELECT path,observed_at,event_type FROM fs_event WHERE root_id=? AND path IS NOT NULL AND json_extract(detail,'$.directory')=0 UNION ALL SELECT dest_path,observed_at,event_type FROM fs_event WHERE root_id=? AND dest_path IS NOT NULL AND json_extract(detail,'$.directory')=0) SELECT p.path,min(p.observed_at) AS first_seen,max(p.observed_at) AS last_seen,count(*) AS event_count FROM paths p WHERE NOT EXISTS(SELECT 1 FROM asset_history h JOIN asset a ON a.id=h.asset_id WHERE a.root_id=? AND h.path=p.path) GROUP BY p.path ORDER BY p.path""",(rid,rid,rid)) if query in r["path"].casefold()]
+                    rows=[{**r,"status":"event_only","sha256":None} for r in rows]
+                    result={"items":rows[offset:offset+limit],"total":len(rows),"next_cursor":offset+limit if offset+limit<len(rows) else None}
+                elif op=="file_events":
+                    import json
+                    after=max(0,int(args.get("after",0)));limit=min(200,max(1,int(args.get("limit",100))))
+                    rows=[{**dict(r),"detail":json.loads(r["detail"])} for r in svc.conn.execute("SELECT * FROM fs_event WHERE root_id=? AND id>? ORDER BY id LIMIT ?",(rid,after,limit+1))]
+                    result={"items":rows[:limit],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None,"coverage":"BEST_EFFORT_NATIVE_EVENTS; reconciliation supplies hashes"}
+                elif op=="asset_history":
+                    aid=args["asset_id"]
+                    if not svc.conn.execute("SELECT 1 FROM asset WHERE id=? AND root_id=?",(aid,rid)).fetchone():raise ValueError("Asset outside granted root")
+                    result=[dict(r) for r in svc.conn.execute("SELECT * FROM asset_history WHERE asset_id=? ORDER BY revision DESC LIMIT 200 OFFSET ?",(aid,max(0,int(args.get("offset",0)))))]
                 elif op=="file_read":
                     result=svc.file_read(rid,args["asset_id"],args.get("start",1),args.get("end",100))
                     if args.get("expected_hash")!=result["sha256"]:raise ValueError("Expected hash does not match source")
@@ -42,6 +71,8 @@ class Access:
                     import json
                     nodes=[json.loads(r[0]) for i in sorted(ids) if (r:=svc.conn.execute("SELECT data FROM graph_node WHERE root_id=? AND id=?",(rid,i)).fetchone())]
                     result={"nodes":nodes,"edges":[json.loads(e["data"]) for e in edges],"graph":graph.status(svc.conn,rid)}
+                elif op=="coverage_record":result=semantics.coverage_record(svc,rid,args["asset_id"],args["sha256"],args["state"],args["note"],args.get("actor","authorized-reviewer"))
+                elif op=="analysis_plan":result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                 elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                 elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"))
                 elif op=="analysis_review":result=semantics.review(svc,rid,args["proposal_id"],args["decision"],args.get("actor","authorized-reviewer"))

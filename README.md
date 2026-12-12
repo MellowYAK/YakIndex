@@ -31,3 +31,7 @@ Structural inventory, Graphify static graph, incremental cache, search, watcher,
 Preview limitations: flat paginated file list, advanced ownership/consumer fields, nested capability editing, full version diffs, full semantic coverage and individually granular control evidence remain incomplete. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation finishes. Direct remote ChatGPT connector NOT_RUN. Windows and Linux runtime acceptance are tracked separately in [VER](VER/VERSIONINFO.md). Customer acceptance pending.
 
 Source/license decisions: [docs](docs/source-decisions.md).
+
+## Universal agent setup
+
+Copy [agent instructions](integration/AGENT_INSTRUCTIONS.md) into project instructions, AGENTS.md, or a chat. Use the headless CLI or scoped MCP without starting the graphical UI.

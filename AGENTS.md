@@ -7,3 +7,5 @@ Read VER/VERSIONINFO.md and VER/<stage>/VERSIONINFO.md before changing code; cre
 Only change this repository. APC and MellowCodex are read-only references. Do not copy proprietary/unlicensed source. Use MellowCodex as a normal MCP tool only, with review; no SelfDevelop, Guard, OwnerBroker, Qt or agent loop in YakIndex. Never bypass permissions or force push. Explicit Git staging, no private data in publication. English default UI with i18n keys, Hebrew RTL and Russian dictionaries.
 
 Before each task read the applicable stage and source/license decisions. Validate each slice, remove replaced code within scope, refresh YakIndex's own map, and update VER before dependent stages. Keep the user's original final acceptance criteria unchanged.
+
+Use integration/AGENT_INSTRUCTIONS.md for the universal YakIndex workflow, including for this repository.
