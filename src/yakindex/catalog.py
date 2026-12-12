@@ -123,5 +123,6 @@ def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
             if aid in candidates:continue
             a=c.execute("SELECT id,path,kind,sha256 FROM asset WHERE root_id=? AND id=? AND status='present'",(rid,aid)).fetchone()
             if a:candidates[aid]=(200000,{"asset_id":aid,"path":a["path"],"kind":a["kind"],"sha256":a["sha256"],"summary":None,"category":None,"tags":[],"freshness":"STRUCTURAL_ONLY","match_type":"PATH_SYMBOL_OR_CAPABILITY"})
-    result=[x[1] for x in sorted(candidates.values(),key=lambda x:(x[0],x[1]["path"]))]
+    from .inventory import language
+    result=[{**x[1],"language":language(x[1]["path"]) if x[1]["kind"]=="source" else None} for x in sorted(candidates.values(),key=lambda x:(x[0],x[1]["path"]))]
     return {"items":result[:limit],"total":len(result),"truncated":len(result)>limit,"scope":"indexed root","mode":"LOCAL_KEYWORD_METADATA","limitations":"Lexical search, not vector similarity. Results are source mappings, not runtime verification."}

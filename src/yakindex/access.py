@@ -1,11 +1,11 @@
 """Versioned, bounded access facade for CLI, API and MCP."""
 from .service import Service
-from . import semantics,graph,jobs,ledger,catalog
+from . import semantics,graph,jobs,ledger,catalog,recovery
 from .workspace import uid
 
-READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending"}
+READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"analysis_next","analysis_submit","evidence_record","catalog_submit"}
-REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review"}
+REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -27,11 +27,11 @@ class Access:
                 elif op=="files_list":
                     offset=max(0,int(args.get("offset",0)));limit=min(200,max(1,int(args.get("limit",50))))
                     query=str(args.get("query") or "").casefold()
-                    kind=args.get("kind") or "all";state=args.get("state") or "all"
+                    kind=args.get("kind") or "all";state=args.get("state") or "all";lang=args.get("language") or "all"
                     directory=str(args.get("directory") or "").strip("/")
                     if "\\" in directory or any(x in {".",".."} for x in directory.split("/")):raise ValueError("Invalid directory")
                     rows=svc.assets(rid,include_deleted=state=="deleted")
-                    rows=[r for r in rows if query in r["path"].casefold() and (kind=="all" or r["kind"]==kind) and (state=="all" or r["status"]==state)]
+                    rows=[r for r in rows if query in r["path"].casefold() and (kind=="all" or r["kind"]==kind) and (state=="all" or r["status"]==state) and (lang=="all" or (r["language"] or "Unknown").casefold()==lang.casefold())]
                     prefix=directory+"/" if directory else ""
                     rows=[r for r in rows if r["path"].startswith(prefix)]
                     folders={}
@@ -88,6 +88,11 @@ class Access:
                 elif op=="capabilities_list":result=semantics.capabilities(svc,rid)
                 elif op=="capability_get":
                     result=semantics.capability(svc,rid,args["capability_id"]);result["ledger"]=ledger.history(svc,rid,args["capability_id"])
+                elif op=="checkpoints_list":result=recovery.list_checkpoints(svc,rid,args.get("limit",100))
+                elif op=="checkpoint_create":result=recovery.create(svc,rid,args["label"],args.get("asset_ids"))
+                elif op=="checkpoint_compare":result=recovery.compare(svc,rid,args["checkpoint_id"],args.get("paths"))
+                elif op=="checkpoint_restore":result=recovery.restore(svc,rid,args["checkpoint_id"],args["paths"],args["confirmation"])
+                elif op=="restore_events":result=recovery.events(svc,rid)
                 elif op=="version_history":result=ledger.history(svc,rid,args["capability_id"])
                 elif op=="version_record":result=ledger.version_record(svc,rid,args["capability_id"],args["label"],args["changes"],args.get("limitations",""),args["expected_revision"],args.get("actor","authorized-reviewer"))
                 elif op=="evidence_record":result=ledger.external_evidence(svc,rid,args["version_id"],args["check_name"],args["expected"],args["actual"],args.get("actor","external-client"))

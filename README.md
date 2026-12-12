@@ -1,6 +1,6 @@
 # YakIndex
 
-Standalone local-first project intelligence, development preview **0.1.0a4**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
+Standalone local-first project intelligence, development preview **0.1.0a5**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
 
 ## Install
 
@@ -9,8 +9,8 @@ Extract the cross-platform release ZIP. Python 3.12 x64 (including venv/pip) and
 Windows PowerShell (installation creates a per-user YakIndex desktop shortcut unless `-NoShortcut` is supplied):
 ```powershell
 .\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a4\Start-YakIndex.ps1"
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a4\Stop-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a5\Start-YakIndex.ps1"
+& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a5\Stop-YakIndex.ps1"
 ```
 
 Double-click YakIndex on the desktop to start the local engine without opening the GUI. The Windows notification-area icon shows the actual engine version and state; its menu opens the GUI or CLI, starts/stops the engine, opens logs, refreshes status, or exits YakIndex. It controls only the authenticated local launcher instance. Independent CLI/MCP processes remain available without the tray and are not killed by it. No automatic Windows login startup.
@@ -18,8 +18,8 @@ Double-click YakIndex on the desktop to start the local engine without opening t
 Linux:
 ```sh
 sh install.sh --python python3.12
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a4/start.sh"
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a4/stop.sh"
+sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a5/start.sh"
+sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a5/stop.sh"
 ```
 
 For headless Linux, add --no-browser and use an authorized local browser or appropriately protected connection. The launcher binds only 127.0.0.1; it does not expose a public service. The local run record holds a private session token; do not share it. Data lives outside source/installation roots (LOCALAPPDATA/YakIndex on Windows, XDG_DATA_HOME/YakIndex or ~/.local/share/YakIndex on Linux). Explicit removal preserves external state. Linux removal: run the installation's uninstall.py with an external Python and --confirm-remove; Windows uses Uninstall-YakIndex.ps1 -ConfirmRemove. No automatic upgrade. Back up first.
@@ -37,3 +37,8 @@ Source/license decisions: [docs](docs/source-decisions.md).
 ## Universal agent setup
 
 Copy [agent instructions](integration/AGENT_INSTRUCTIONS.md) into project instructions, AGENTS.md, or a chat. Use the headless CLI or scoped MCP without starting the graphical UI.
+
+## Checkpoints and recovery
+New capability versions capture linked files by hash in the canonical SQLite database. Use `yakindex call checkpoint_create --root ROOT --args-file args.json` (JSON: `{"label":"Known good"}`), `checkpoints_list`, `checkpoint_compare`, and `checkpoint_restore` with explicit paths and the exact confirmation from a fresh comparison. Restore replaces whole selected files only and writes a safety checkpoint before changing source. Historical versions without captured bytes cannot be assumed restorable. Limits: 2,000 files, 16 MiB/file, 128 MiB/checkpoint; excluded aggregates and protected files not captured. Stop concurrent editors, refresh index and rerun runtime tests after restore. Git commit/branch metadata is captured, but automatic Git commit/branch checkout and function-level merges are not implemented.
+
+Languages are identified by extension/name; structural parser coverage varies. Recognized ignored dependency/toolchain caches are represented as aggregates when no visible or tracked files are inside. Unknown files remain inventoried.

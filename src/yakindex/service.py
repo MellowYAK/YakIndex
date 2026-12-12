@@ -1,7 +1,7 @@
 """Single service for index publication and history."""
 from pathlib import Path
 from collections import Counter
-from .inventory import scan
+from .inventory import scan,language
 from .workspace import now,uid,git_meta,register
 from .storage import connect
 from . import graph,semantics,ledger
@@ -94,11 +94,11 @@ class Service:
         sql="SELECT * FROM asset WHERE root_id=?"
         if not include_deleted:
             sql+=" AND status!='deleted'"
-        return [dict(x) for x in self.conn.execute(sql+" ORDER BY path",(rid,))]
+        return [{**dict(x),"language":language(x["path"]) if x["kind"]=="source" else None} for x in self.conn.execute(sql+" ORDER BY path",(rid,))]
     def status(self,rid):
         root=dict(self.root(rid))
         g=self.conn.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
-        return {"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True)))}
+        return {"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True))),"languages":dict(Counter(x["language"] or "Unknown" for x in self.assets(rid) if x["kind"]=="source" and x["status"]=="present"))}
 
     def file_read(self,rid,asset_id,start=1,end=100):
         if not 1<=start<=end or end-start>=500:raise ValueError("Invalid line range")

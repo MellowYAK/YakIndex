@@ -39,8 +39,10 @@ def version_record(s,rid,cid,label,changes,limitations,expected_revision,actor="
         gen=c.execute("SELECT commit_id FROM generation WHERE root_id=? AND revision=?",(rid,expected_revision)).fetchone()
         vid=uid();basis=[{"asset_id":l["asset_id"],"sha256":l["sha256"]} for l in links]
         c.execute("INSERT INTO capability_version VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(vid,cid,label,prev["id"] if prev else None,expected_revision,gen["commit_id"] if gen else None,js(basis),cap["behavior"],cap["expected"],changes,limitations,now(),actor))
+        from .recovery import capture_version
+        checkpoint=capture_version(s,rid,vid,label,links)
         _event(c,vid,"implementation","IMPLEMENTED","Source-bound version recorded",actor)
-        c.commit();return {**_version(s,rid,vid),"states":_state(c,vid)}
+        c.commit();return {**_version(s,rid,vid),"states":_state(c,vid),"checkpoint":checkpoint}
     except BaseException:c.rollback();raise
 def current(s,rid,vid):
     v=_version(s,rid,vid)
@@ -103,6 +105,7 @@ def history(s,rid,cid):
     out=[]
     for row in s.conn.execute("SELECT * FROM capability_version WHERE capability_id=? ORDER BY rowid",(cid,)):
         v=dict(row);vid=v["id"];v["states"]=_state(s.conn,vid)
+        v["checkpoint"]=next((dict(x) for x in s.conn.execute("SELECT id AS checkpoint_id,kind,created_at FROM source_checkpoint WHERE version_id=?",(vid,))),None)
         v["events"]=[dict(e) for e in s.conn.execute("SELECT * FROM version_event WHERE version_id=? ORDER BY rowid",(vid,))]
         v["evidence"]=[dict(e) for e in s.conn.execute("SELECT * FROM evidence WHERE version_id=? ORDER BY rowid",(vid,))];out.append(v)
     defects=[]

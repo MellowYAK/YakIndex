@@ -9,6 +9,16 @@ import subprocess
 import sys
 
 EXCLUDED_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", "dist", "build", "web_static"}
+# Known dependency/toolchain caches only when ignored and without tracked descendants.
+IGNORED_CACHE_DIRS={".cache",".tools",".gradle",".m2",".cargo",".nuget",".next",".turbo",".pnpm-store",".ruff_cache",".mypy_cache",".tox",".nox",".dart_tool",".pub-cache","vendor","packages"}
+LANGUAGES={
+ "Python":"py pyi pyw", "JavaScript":"js jsx mjs cjs", "TypeScript":"ts tsx mts cts", "Go":"go", "Rust":"rs", "C":"c h", "C++":"cpp cc cxx hpp hh hxx", "C#":"cs", "Java":"java", "Kotlin":"kt kts", "Swift":"swift", "Objective-C":"m mm", "PHP":"php phtml", "Ruby":"rb", "Perl":"pl pm", "Lua":"lua", "Shell":"sh bash zsh fish", "PowerShell":"ps1 psm1 psd1", "Batch":"bat cmd", "SQL":"sql", "HTML":"html htm", "CSS":"css scss sass less", "Vue":"vue", "Svelte":"svelte", "Dart":"dart", "R":"r", "Julia":"jl", "Scala":"scala sc", "Elixir":"ex exs", "Erlang":"erl hrl", "Haskell":"hs lhs", "OCaml":"ml mli", "F#":"fs fsx fsi", "Clojure":"clj cljs cljc edn", "Assembly":"asm s", "Fortran":"f f90 f95 f03", "Zig":"zig", "Nim":"nim", "Solidity":"sol", "Visual Basic":"vb vbs", "COBOL":"cob cbl", "Pascal":"pas pp", "Groovy":"groovy gradle", "Racket":"rkt", "Lisp":"lisp lsp el", "Prolog":"pro", "Tcl":"tcl", "Matlab":"mlx", "Verilog":"v sv svh", "VHDL":"vhd vhdl", "HCL":"tf tfvars hcl", "GraphQL":"graphql gql", "Protocol Buffers":"proto", "CUDA":"cu cuh", "WGSL":"wgsl", "GLSL":"glsl vert frag", "Make":"mk", "CMake":"cmake", "Nix":"nix", "D":"d", "Crystal":"cr", "Vala":"vala", "ActionScript":"as", "Elm":"elm", "CoffeeScript":"coffee", "Razor":"razor cshtml", "JSP":"jsp", "Dockerfile":"dockerfile"
+}
+EXT_LANG={"."+ext:lang for lang,extensions in LANGUAGES.items() for ext in extensions.split()}
+SPECIAL_LANG={"dockerfile":"Dockerfile","containerfile":"Dockerfile","makefile":"Make","gnumakefile":"Make","cmakelists.txt":"CMake","jenkinsfile":"Groovy","gemfile":"Ruby","rakefile":"Ruby","vagrantfile":"Ruby"}
+def language(path):
+    p=Path(path)
+    return SPECIAL_LANG.get(p.name.casefold(),EXT_LANG.get(p.suffix.casefold()))
 SECRET_NAMES = {".env", "credentials.json", "secrets.json", "id_rsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc"}
 SECRET_SUFFIXES = {".pem", ".key", ".pfx", ".p12", ".kdbx"}
 
@@ -31,9 +41,9 @@ def protected(path: Path) -> bool:
 
 def kind(path: Path) -> str:
     ext = path.suffix.casefold()
-    if ext in {".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".cs", ".php", ".ps1", ".rs", ".go", ".java", ".c", ".cpp", ".h", ".sh"}:
-        return "source"
-    if ext in {".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".lock"}:
+    if path.name.casefold() in {".gitignore",".gitattributes",".editorconfig",".dockerignore"}:return "configuration"
+    if language(path):return "source"
+    if ext in {".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".lock", ".mod", ".sum", ".cfg", ".conf", ".properties", ".env", ".service"}:
         return "configuration"
     if ext in {".md", ".txt", ".pdf", ".docx"}:
         return "document"
@@ -67,7 +77,7 @@ def scan(root: Path):
                     row.update(status="link_or_junction", kind="link")
                 elif protected(target):
                     row.update(status="protected")
-                elif target.name.casefold() in EXCLUDED_DIRS:
+                elif target.name.casefold() in EXCLUDED_DIRS or (stat.S_ISDIR(info.st_mode) and target.name.casefold() in IGNORED_CACHE_DIRS and members is not None and not any(p.startswith(rel+"/") for p in members[0]|members[1])):
                     row.update(status="excluded_aggregate", kind="aggregate")
                 elif stat.S_ISDIR(info.st_mode):
                     visit(target)

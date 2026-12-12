@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a4 (source; not released)
+Development version: 0.1.0a5 (release candidate source; not yet published)
 Active verified preview: 0.1.0a3; Windows installed PASS 11/11, Ubuntu installed PASS 12/12. Windows local installation stopped after acceptance.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

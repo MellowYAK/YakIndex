@@ -73,7 +73,12 @@ def connect(db):
             c.execute("CREATE VIRTUAL TABLE annotation_search USING fts5(annotation_id UNINDEXED,root_id UNINDEXED,category,summary,tags,aliases,tokenize='unicode61')")
             c.execute("PRAGMA user_version=9")
             version=9
-        if version!=9:
+        if version==9:
+            from .recovery import SCHEMA as RECOVERY_SCHEMA
+            for statement in RECOVERY_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=10")
+            version=10
+        if version!=10:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:
