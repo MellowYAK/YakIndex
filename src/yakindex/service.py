@@ -22,6 +22,15 @@ class Service:
             raise ValueError("Unknown root")
         return row
     def index(self,rid):
+        from . import activity
+        self.root(rid);ident=activity.begin(self,rid)
+        try:
+            result=self._index(rid)
+        except BaseException as exc:
+            self.conn.rollback();activity.finish(self,ident,"FAILED",{"error":str(exc)[:1000]});raise
+        activity.finish(self,ident,"PARTIAL" if result["graph"]["state"]=="stale" else "COMPLETE",result)
+        return result
+    def _index(self,rid):
         c=self.conn
         c.execute("BEGIN IMMEDIATE")
         try:

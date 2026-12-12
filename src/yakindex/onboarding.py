@@ -19,3 +19,25 @@ def config(db,roots,role):
     args=["-m","yakindex.mcp_server","--db",str(Path(db).resolve()),"--role",role]
     for rid in roots:args.extend(["--root",rid])
     return {"mcpServers":{"yakindex":{"command":sys.executable,"args":args}}}
+
+
+def agent_init(db,rid):
+    """Explicit owner command only. Create a short marked workflow without replacing existing instructions."""
+    import os,stat
+    svc=Service(db)
+    try:root=Path(svc.root(rid)["path"]).resolve(strict=True)
+    finally:svc.close()
+    p=root/"AGENTS.md";marker=b"<!-- YAKINDEX WORKFLOW -->"
+    block=("\n\n<!-- YAKINDEX WORKFLOW -->\n## YakIndex project workflow\n"+"Before editing, discover YakIndex MCP (call yakindex_usage) or use the installed CLI `yakindex agent-instructions`. Resolve the registered root using projects_list. Search catalog and capabilities before creating code. After changes run index_refresh (or local yakindex index ROOT_ID); inspect activity and analysis_plan, read current hashes, submit functional and catalog mapping, and record authorized review, coverage and tested versions. Report actual revision, changed files, pending coverage and verification; never claim complete if pending. If disconnected report it. A watcher updates files, not semantic interpretation. Do not bypass scopes or mark tests verified from claims.\n<!-- END YAKINDEX WORKFLOW -->\n").encode("utf-8")
+    if p.exists() or p.is_symlink():
+        st=p.lstat()
+        if not stat.S_ISREG(st.st_mode) or getattr(st,"st_file_attributes",0)&0x400 or st.st_size>1000000:raise ValueError("AGENTS.md not a regular bounded file")
+        old=p.read_bytes()
+        if marker in old:return {"path":str(p),"state":"ALREADY_PRESENT"}
+        old.decode("utf-8-sig")
+        with p.open("ab") as f:
+            if p.read_bytes()!=old:raise ValueError("AGENTS.md changed; retry")
+            f.write(block);f.flush();os.fsync(f.fileno())
+    else:
+        with p.open("xb") as f:f.write(block.lstrip());f.flush();os.fsync(f.fileno())
+    return {"path":str(p),"state":"WRITTEN","root_id":rid,"requires_index_refresh":True}

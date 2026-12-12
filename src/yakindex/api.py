@@ -46,6 +46,10 @@ def create_app(db,token,port=8765,ui_dir=None):
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
         return response
+    @app.get("/api/v1/activity")
+    def activity_status():
+        from .activity import snapshot
+        return snapshot(db)
     @app.get("/api/v1/health")
     def health():
         svc=Service(db)

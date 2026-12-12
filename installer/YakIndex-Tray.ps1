@@ -27,6 +27,7 @@ $mutex=New-Object Threading.Mutex($true,$mutexName,[ref]$created)
 if(!$created){$mutex.Dispose();exit 0}
 $closeEvent=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$eventName)
 $appIcon=New-Object Drawing.Icon((Join-Path $PSScriptRoot 'YakIndex.ico'))
+$activityIcon=[Drawing.SystemIcons]::Information
 $tray=New-Object Windows.Forms.NotifyIcon
 $menu=New-Object Windows.Forms.ContextMenuStrip
 $timer=New-Object Windows.Forms.Timer
@@ -37,6 +38,8 @@ $script:child=$null
 $script:action=''
 $script:version='unknown'
 $script:state='STARTING'
+$script:activityState='IDLE'
+$script:pulse=$false
 $script:mcpState='STOPPED'
 $script:mcpConfigured=$false
 $logs=Join-Path (Split-Path $Db) 'logs'
@@ -49,8 +52,16 @@ function Refresh-Tray {
     $title.Text="YakIndex $script:version - $script:state"
     $tray.Text=$title.Text.Substring(0,[Math]::Min(63,$title.Text.Length))
     $tray.Icon=if($script:state -eq 'ACTIVE'){$appIcon}elseif($script:state -eq 'STOPPED'){[Drawing.SystemIcons]::Application}else{[Drawing.SystemIcons]::Warning}
+    try{
+        $activity=(& $Python -m yakindex.activity --db $Db 2>&1 | Out-String | ConvertFrom-Json)
+        $script:activityState=$activity.state;$script:pulse=!$script:pulse
+        $activityTitle.Text="Index: $($activity.state)"
+        if($activity.state -eq 'RUNNING' -or $activity.state -eq 'RECENT_UPDATE'){$tray.Icon=if($script:pulse){$activityIcon}else{$appIcon};$tray.Text="YakIndex $script:version - INDEX $($activity.state)"}
+        elseif($activity.state -eq 'UNCONFIRMED'){$tray.Icon=[Drawing.SystemIcons]::Warning}
+    }catch{$activityTitle.Text='Index: UNKNOWN'}
     $start.Enabled=(!$script:busy -and $script:state -eq 'STOPPED')
     $open.Enabled=(!$script:busy -and $script:state -eq 'ACTIVE')
+    $activityItem.Enabled=$open.Enabled
     $stop.Enabled=(!$script:busy -and $script:state -eq 'ACTIVE')
     try{
         $mcp=(& $Python -m yakindex.mcp_control status --db $Db 2>&1 | Out-String | ConvertFrom-Json)
@@ -99,8 +110,10 @@ function Configure-Mcp {
 }
 try{
     $title=Item 'YakIndex - STARTING' $null;$title.Enabled=$false
+    $activityTitle=Item 'Index: IDLE' $null;$activityTitle.Enabled=$false
     $start=Item 'Start engine' {Begin-Action 'start'}
     $open=Item 'Open graphical interface' {Open-Gui}
+    $activityItem=Item 'Open activity dashboard' {Open-Gui}
     $stop=Item 'Stop engine' {Begin-Action 'stop'}
     [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
     $mcpTitle=Item 'MCP HTTP: STOPPED' $null;$mcpTitle.Enabled=$false

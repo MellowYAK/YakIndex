@@ -78,7 +78,12 @@ def connect(db):
             for statement in RECOVERY_SCHEMA:c.execute(statement)
             c.execute("PRAGMA user_version=10")
             version=10
-        if version!=10:
+        if version==10:
+            c.execute("CREATE TABLE index_activity(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),pid INTEGER NOT NULL,started_at TEXT NOT NULL,finished_at TEXT,state TEXT NOT NULL,result TEXT)")
+            c.execute("CREATE INDEX activity_root ON index_activity(root_id,started_at)")
+            c.execute("PRAGMA user_version=11")
+            version=11
+        if version!=11:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

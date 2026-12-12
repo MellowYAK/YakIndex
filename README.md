@@ -1,47 +1,138 @@
+<div align="center">
+
 # YakIndex
 
-Standalone local-first project intelligence, development preview **0.1.0a6**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
+### Your codebase, mapped. Your AI agents, on the same page.
 
-## Install
+Local-first project intelligence for developers and coding agents.
 
-Extract the cross-platform release ZIP. Python 3.12 x64 (including venv/pip) and Git are prerequisites; network is required to download pinned dependencies. No Node.js is needed at runtime. Use the same wheel and installer on both systems.
+[![Download](https://img.shields.io/badge/Download-Windows%20%7C%20Linux-167d70?style=for-the-badge)](https://github.com/MellowYAK/YakIndex/releases)
+[![Preview](https://img.shields.io/badge/Status-Developer%20preview-orange?style=for-the-badge)](VER/VERSIONINFO.md)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 
-Windows PowerShell (installation creates a per-user YakIndex desktop shortcut unless `-NoShortcut` is supplied):
+[Download](https://github.com/MellowYAK/YakIndex/releases) ? [Quick start](#quick-start) ? [Connect an AI agent](#connect-an-ai-agent) ? [Documentation](docs/usage.md)
+
+</div>
+
+## Stop explaining your project from scratch
+
+Every new coding session starts with the same costly ritual: scan the repository, rediscover its architecture, find the relevant functions and hope nothing important was missed. YakIndex keeps that knowledge on your machine, independently of the AI provider you use.
+
+**Index once. Search precisely. Map functionality. Preserve working code.** Switch between coding agents without throwing away your project's accumulated knowledge.
+
+YakIndex is a standalone application, not an AI model or a dependency on a particular coding assistant. It uses one local engine and one SQLite database for CLI, MCP, API and browser UI.
+
+## What you can do
+
+| | Capability |
+|---|---|
+| **Index** | Track files, languages, content hashes, revisions, renames and local changes. |
+| **Explore** | Search source symbols and inspect directed code relationships and impact. |
+| **Understand** | Let an external AI map capabilities, summarize files and add searchable categories, tags and aliases. |
+| **Preserve** | Keep versioned capability records and content-addressed checkpoints of linked source files. |
+| **Recover** | Compare and restore selected files with explicit confirmation and a safety checkpoint. |
+| **Verify** | Separate source evidence, runtime test evidence, stale mappings and unreviewed coverage. |
+| **Connect** | Use CLI or scoped MCP locally; opt into a loopback HTTP MCP server when needed. |
+
+## One project memory, many clients
+
+```mermaid
+flowchart TD
+    A["Coding agents / AI"] -->|MCP| E["YakIndex engine"]
+    B["Developer / terminal"] -->|CLI| E
+    C["Browser UI"] -->|Local API| E
+    E --> D[("Local SQLite index and checkpoints")]
+    E --> F["Registered project files"]
+    F -->|Watcher and hash reconciliation| E
+```
+
+The machine handles filesystem scans, hashing, static extraction and retrieval. The AI handles interpretation of selected source ranges. The resulting knowledge stays with the project, rather than with a particular chat. No built-in model, API key, cloud account or MellowCodex installation is required for local structural indexing.
+
+## Quick start
+
+Download the [cross-platform preview ZIP](https://github.com/MellowYAK/YakIndex/releases), extract it and install. Requirements: **Python 3.12 x64 and Git**; installation downloads pinned dependencies. No Node.js is needed at runtime.
+
+### Windows
+
 ```powershell
 .\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a6\Start-YakIndex.ps1"
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a6\Stop-YakIndex.ps1"
 ```
 
-Double-click YakIndex on the desktop to start the local engine without opening the GUI. The Windows notification-area icon shows the actual engine version and state; its menu opens the GUI or CLI, starts/stops the engine, opens logs, refreshes status, or exits YakIndex. It controls only the authenticated local launcher instance. Independent CLI/MCP processes remain available without the tray and are not killed by it. No automatic Windows login startup.
+Double-click **YakIndex** on your desktop. The system tray controls the local engine, browser interface, CLI and optional MCP HTTP server. For terminal examples, choose **Open CLI** in the tray or use the installed environment's `yakindex.exe`.
 
-Linux:
+### Linux
+
 ```sh
 sh install.sh --python python3.12
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a6/start.sh"
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a6/stop.sh"
 ```
 
-For headless Linux, add --no-browser and use an authorized local browser or appropriately protected connection. The launcher binds only 127.0.0.1; it does not expose a public service. The local run record holds a private session token; do not share it. Data lives outside source/installation roots (LOCALAPPDATA/YakIndex on Windows, XDG_DATA_HOME/YakIndex or ~/.local/share/YakIndex on Linux). Explicit removal preserves external state. Linux removal: run the installation's uninstall.py with an external Python and --confirm-remove; Windows uses Uninstall-YakIndex.ps1 -ConfirmRemove. No automatic upgrade. Back up first.
+Use the executable in the installed version's `venv/bin` directory. See [platform launch and removal instructions](docs/usage.md). Windows and Linux share the same engine; the Windows tray is platform-specific.
 
-## CLI, API and MCP
+### Index your first project
 
-Use the installed virtual environment's yakindex, yakindex-mcp and yakindex-launch entry points. See yakindex --help, yakindex doctor and [integration contract](integration/README.md).
+```sh
+yakindex init /path/to/project
+yakindex projects
+yakindex index ROOT_ID
+yakindex status ROOT_ID
+yakindex search ROOT_ID "authentication"
+yakindex watch ROOT_ID
+```
 
-Structural inventory, Graphify static graph, incremental cache, search, watcher, evidence-backed semantic proposals, capability version history and separate verification/acceptance. A static edge or external claim is not runtime proof.
+Replace `ROOT_ID` with the ID returned by registration. Run the watcher in its own terminal when you want continuous file observation. The CLI works without opening the browser or starting MCP HTTP.
 
-Preview limitations: flat paginated file list, advanced ownership/consumer fields, nested capability editing, full version diffs, full semantic coverage and individually granular control evidence remain incomplete. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation finishes. Direct remote ChatGPT connector NOT_RUN. Windows and Linux runtime acceptance are tracked separately in [VER](VER/VERSIONINFO.md). Customer acceptance pending.
+## Connect an AI agent
 
-Source/license decisions: [docs](docs/source-decisions.md).
+```sh
+yakindex agent-config --root ROOT_ID --role read
+yakindex agent-instructions
+```
 
-## Universal agent setup
+Import the generated stdio configuration into a compatible local MCP client. Start with read-only access; grant write or review only as needed. Put the [universal workflow](integration/AGENT_INSTRUCTIONS.md) into your project's `AGENTS.md` or agent instructions.
 
-Copy [agent instructions](integration/AGENT_INSTRUCTIONS.md) into project instructions, AGENTS.md, or a chat. Use the headless CLI or scoped MCP without starting the graphical UI.
+The workflow: search before editing, refresh after edits, review changed source hashes, update functional mapping and catalog annotations, then record version and verification evidence. A watcher is not an AI and does not automatically understand new functionality.
 
-## Checkpoints and recovery
-New capability versions capture linked files by hash in the canonical SQLite database. Use `yakindex call checkpoint_create --root ROOT --args-file args.json` (JSON: `{"label":"Known good"}`), `checkpoints_list`, `checkpoint_compare`, and `checkpoint_restore` with explicit paths and the exact confirmation from a fresh comparison. Restore replaces whole selected files only and writes a safety checkpoint before changing source. Historical versions without captured bytes cannot be assumed restorable. Limits: 2,000 files, 16 MiB/file, 128 MiB/checkpoint; excluded aggregates and protected files not captured. Stop concurrent editors, refresh index and rerun runtime tests after restore. Git commit/branch metadata is captured, but automatic Git commit/branch checkout and function-level merges are not implemented.
+**Remote clients:** optional Streamable HTTP listens on loopback only, is off by default and requires explicit project scope and bearer authentication. A separately secured remote connector is needed for cloud-hosted ChatGPT. See [integration](integration/README.md).
 
-Languages are identified by extension/name; structural parser coverage varies. Recognized ignored dependency/toolchain caches are represented as aggregates when no visible or tracked files are inside. Unknown files remain inventoried.
+## Explore your project visually
 
-## Optional managed MCP HTTP server
-MCP HTTP is OFF by default and never starts with the engine automatically. In Windows tray choose Start MCP server (first time choose allowed projects and role), Stop MCP server, or MCP settings. Copy endpoint URL or open the configuration folder. Local CLI/API/GUI keep working when MCP HTTP is stopped. Linux or headless: `yakindex-mcp-control configure --root UUID --role read` (repeat root for explicit scope, default port 8766), then `yakindex-mcp-control start`, `status`, `stop`. Configuration file `<db>.mcp-config.json` contains the private bearer token; do not share it except with your authorized connector. Reconfiguring rotates it. The listener is loopback only, separate owner control token cannot be used by clients. Engine stop/exit also stops the managed listener. Stdio clients started by external local tools are independent and must be disconnected in those tools. No automatic public network route.
+Version 0.1.0a7 expands the existing graph into a project-wide network explorer with code and functional views, node expansion, directional relationship paths, filters, version history and defect context. The activity dashboard reports actual scan completion, changed files and pending current-hash functional review; the Windows tray signals observed indexing activity. A new `agent-init` command installs a marked workflow in `AGENTS.md` without replacing existing instructions.
+
+![Actual YakIndex code explorer on a small test project](docs/images/code-map.png)
+
+*Actual local code graph from an automated acceptance fixture. Arrows represent extracted relationships, not runtime execution.*
+
+![Actual functional map with highlighted path](docs/images/functional-map.png)
+
+*Recorded functional relationships, with a selected path highlighted. Functional nodes are connected to their source evidence.*
+
+### Keep your agents accountable
+
+```sh
+yakindex agent-init ROOT_ID
+yakindex call activity --root ROOT_ID
+```
+
+The first command installs the workflow once; the second reports observed activity. A source hash that changes after semantic review returns to pending coverage. The dashboard shows what the index actually recorded, not just an agent saying it did the work.
+
+## Honest boundaries
+
+- Static relationships are not runtime traces. Unresolved or unsupported code stays visible rather than being silently declared understood.
+- AI mapping requires an external model and explicit review; coverage is tracked per current source hash.
+- Restore works at whole-file granularity, with size limits and safety checkpoints; it is not automatic function-level merging or Git checkout.
+- Known protected filenames are excluded; ordinary files can still contain secrets. Use explicit root scope and keep credentials private.
+- This is a developer preview, not a production certification. See [version and acceptance records](VER/VERSIONINFO.md) for actual platform and feature checks.
+
+## Documentation
+
+| Resource | Purpose |
+|---|---|
+| [Usage guide](docs/usage.md) | Installation, local state, lifecycle and recovery |
+| [Agent workflow](integration/AGENT_INSTRUCTIONS.md) | Persistent instructions for coding agents |
+| [Integration contract](integration/README.md) | CLI, MCP and API integration |
+| [Release and evidence records](VER/VERSIONINFO.md) | Verified checks, limitations and release status |
+| [Source decisions](docs/source-decisions.md) | Architecture and dependency decisions |
+
+---
+
+**Keep the knowledge. Change the agent. Build with context.**

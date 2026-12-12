@@ -3,7 +3,7 @@ from .service import Service
 from . import semantics,graph,jobs,ledger,catalog,recovery
 from .workspace import uid
 
-READ={"projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+READ={"activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
@@ -11,6 +11,14 @@ class Access:
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
         self.db=db;self.roots=frozenset(roots);self.role=role
     def call(self,op,rid=None,**args):
+        if op=="activity":
+            from .activity import snapshot
+            req=uid()
+            try:
+                if not rid or (rid not in self.roots and self.role!="owner"):raise ValueError("Root outside granted scope")
+                data=snapshot(self.db,rid)
+                return {"schema_version":"1.0","project_id":data["projects"][0].get("project_id") if data["projects"] else None,"request_id":req,"basis_revision":(data["projects"][0].get("generation") or {}).get("revision") if data["projects"] else None,"status":"ok","data":data,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":[]}
+            except (ValueError,OSError,KeyError) as exc:return {"schema_version":"1.0","project_id":None,"request_id":req,"basis_revision":None,"status":"error","data":None,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":[str(exc)]}
         svc=Service(self.db)
         req=uid()
         try:
@@ -61,16 +69,7 @@ class Access:
                     if args.get("expected_hash")!=result["sha256"]:raise ValueError("Expected hash does not match source")
                 elif op=="search":result=graph.search(svc.conn,rid,args["query"],args.get("limit",50))
                 elif op=="impact":result=graph.impact(svc.conn,rid,args["node_id"],args.get("depth",3))
-                elif op=="graph_query":
-                    node=args.get("node_id");limit=min(200,max(1,int(args.get("limit",50))))
-                    if node:
-                        edges=[dict(x) for x in svc.conn.execute("SELECT source,target,relation,data FROM graph_edge WHERE root_id=? AND (source=? OR target=?) LIMIT ?",(rid,node,node,limit))]
-                        ids={node}|{e[k] for e in edges for k in ("source","target")}
-                    else:
-                        edges=[];ids={x[0] for x in svc.conn.execute("SELECT id FROM graph_node WHERE root_id=? ORDER BY id LIMIT ?",(rid,limit))}
-                    import json
-                    nodes=[json.loads(r[0]) for i in sorted(ids) if (r:=svc.conn.execute("SELECT data FROM graph_node WHERE root_id=? AND id=?",(rid,i)).fetchone())]
-                    result={"nodes":nodes,"edges":[json.loads(e["data"]) for e in edges],"graph":graph.status(svc.conn,rid)}
+                elif op=="graph_query":result=graph.explore(svc,rid,args.get("node_id"),args.get("limit",50),args.get("view","code"),args.get("depth",1),args.get("direction","both"),args.get("target_id"),args.get("relation",""),args.get("query",""))
                 elif op=="coverage_record":result=semantics.coverage_record(svc,rid,args["asset_id"],args["sha256"],args["state"],args["note"],args.get("actor","authorized-reviewer"))
                 elif op=="catalog_search":result=catalog.search(svc,rid,args.get("query",""),args.get("category",""),args.get("tag",""),args.get("include_stale",False),args.get("limit",20))
                 elif op=="catalog_plan":result=catalog.plan(svc,rid,args.get("limit",8))

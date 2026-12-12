@@ -116,3 +116,87 @@ def impact(c,rid,node_id,depth=3):
         front=next_front
         if not front:break
     return out
+
+
+def explore(s,rid,node_id=None,limit=100,view="code",depth=1,direction="both",target_id=None,relation="",query=""):
+    """Read-only projection; paths are static relationships, never observed execution."""
+    from collections import defaultdict,deque
+    from .inventory import language
+    from .ledger import _state
+    if view not in {"code","functionality"} or direction not in {"both","incoming","outgoing"}:raise ValueError("Invalid graph view/direction")
+    limit=min(500,max(1,int(limit)));depth=min(8,max(1,int(depth)));c=s.conn
+    # Bound read cost even for large projects; report truncation explicitly.
+    cap=20000;nodes={};edges=[];cut=False
+    if view=="code":
+        rows=c.execute("SELECT * FROM graph_node WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap+1)).fetchall();cut=len(rows)>cap
+        for r in rows[:cap]:
+            d=json.loads(r["data"]);path=r["source_file"] or "";label=r["label"]
+            kind="file" if path and label==Path(path).name else "symbol"
+            nodes[r["id"]]={**d,"id":r["id"],"label":label,"kind":kind,"asset_id":r["asset_id"],"language":language(path),"group":path.rsplit("/",1)[0] if "/" in path else "", "source_file":path}
+        rows=c.execute("SELECT * FROM graph_edge WHERE root_id=? ORDER BY ordinal LIMIT ?",(rid,cap+1)).fetchall();cut=cut or len(rows)>cap
+        for r in rows[:cap]:
+            d=json.loads(r["data"]);edges.append({**d,"id":"ast:"+str(r["ordinal"]),"source":r["source"],"target":r["target"],"relation":r["relation"]})
+        for e in edges:
+            for ident in (e["source"],e["target"]):
+                if ident not in nodes:nodes[ident]={"id":ident,"label":ident,"kind":"unresolved","source_file":None}
+    else:
+        def link(a,b,rel,**extra):edges.append({"id":"semantic:"+a+":"+b+":"+rel,"source":a,"target":b,"relation":rel,"confidence":"RECORDED_MAPPING",**extra})
+        for r in c.execute("SELECT * FROM component WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap)):
+            nodes["component:"+r["id"]]={"id":"component:"+r["id"],"label":r["name"],"kind":"component","summary":r["responsibility"]}
+        for r in c.execute("SELECT * FROM capability WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap)):
+            ident="capability:"+r["id"]
+            v=c.execute("SELECT id,human_version FROM capability_version WHERE capability_id=? ORDER BY rowid DESC LIMIT 1",(r["id"],)).fetchone()
+            n={"id":ident,"label":r["name"],"kind":"capability","capability_id":r["id"],"summary":r["behavior"],"semantic_state":r["semantic_state"],"version":v["human_version"] if v else None,"verification":_state(c,v["id"])["verification"] if v else "NOT_RUN","defect_count":c.execute("SELECT count(*) FROM defect WHERE capability_id=?",(r["id"],)).fetchone()[0]}
+            nodes[ident]=n;link("component:"+r["component_id"],ident,"contains")
+            if r["parent_id"]:link("capability:"+r["parent_id"],ident,"contains")
+        for r in c.execute("SELECT l.*,a.path,a.kind,a.status,a.sha256 AS current_hash FROM capability_asset l JOIN capability k ON k.id=l.capability_id JOIN asset a ON a.id=l.asset_id AND a.root_id=k.root_id WHERE k.root_id=? ORDER BY l.capability_id,l.asset_id LIMIT ?",(rid,cap)):
+            ident="asset:"+r["asset_id"];nodes[ident]={"id":ident,"label":r["path"].rsplit("/",1)[-1],"kind":"file","asset_id":r["asset_id"],"source_file":r["path"],"language":language(r["path"])}
+            link("capability:"+r["capability_id"],ident,"source_evidence",purpose=r["purpose"],freshness="CURRENT" if r["status"]=="present" and r["sha256"]==r["current_hash"] else "STALE")
+        cut=len(nodes)>=cap or len(edges)>=cap
+    edges=[e for e in edges if e["source"] in nodes and e["target"] in nodes]
+    relations=sorted({e["relation"] for e in edges});total_nodes=len(nodes);total_edges=len(edges)
+    if relation:edges=[e for e in edges if e["relation"]==relation]
+    adj=defaultdict(list)
+    for e in edges:
+        if direction in {"both","outgoing"}:adj[e["source"]].append((e["target"],e))
+        if direction in {"both","incoming"}:adj[e["target"]].append((e["source"],e))
+    if target_id and not node_id:raise ValueError("Path requires start node")
+    for ident in (node_id,target_id):
+        if ident and ident not in nodes:raise ValueError("Node unavailable in scoped graph")
+    path=[];path_edges=[];state="NOT_REQUESTED";limited=False
+    if node_id:
+        seen={node_id};q=deque([(node_id,0)]);parents={}
+        while q:
+            current,d=q.popleft()
+            if target_id and current==target_id:break
+            if d>=depth:
+                if any(n not in seen for n,_ in adj[current]):limited=True
+                continue
+            for nxt,e in adj[current]:
+                if nxt in seen:continue
+                if len(seen)>=limit:limited=True;continue
+                seen.add(nxt);parents[nxt]=(current,e);q.append((nxt,d+1))
+        if target_id:
+            state="NOT_FOUND_WITHIN_BOUNDS"
+            if target_id in seen:
+                state="FOUND";cur=target_id;path=[cur]
+                while cur!=node_id:
+                    cur,e=parents[cur];path.append(cur);path_edges.append(e["id"])
+                path.reverse();path_edges.reverse()
+                seen=set(path)
+        chosen=seen
+    else:
+        # Prefer connected hubs, stable tie breaking; explicit truncation on large graphs.
+        degree=defaultdict(int)
+        for e in edges:degree[e["source"]]+=1;degree[e["target"]]+=1
+        matches=[n for n in nodes if not query or query.casefold() in (nodes[n]["label"]+" "+str(nodes[n].get("summary") or "")+" "+str(nodes[n].get("source_file") or "")).casefold()]
+        chosen=set(sorted(matches,key=lambda n:(nodes[n]["kind"]=="unresolved",-degree[n],n))[:limit]);limited=len(chosen)<len(matches)
+    shown=[e for e in edges if e["source"] in chosen and e["target"] in chosen]
+    if len(shown)>2000:
+        marked=set(path_edges);shown=sorted(shown,key=lambda e:e["id"] not in marked)[:2000];limited=True
+    # File-level related capabilities, not inferred symbol-level semantic matches.
+    for ident in chosen:
+        n=nodes[ident];aid=n.get("asset_id")
+        if aid:
+            n["capabilities"]=[dict(r) for r in c.execute("SELECT k.id,k.name,k.semantic_state,l.purpose FROM capability_asset l JOIN capability k ON k.id=l.capability_id WHERE k.root_id=? AND l.asset_id=? ORDER BY k.id LIMIT 30",(rid,aid))]
+    return {"nodes":[nodes[n] for n in sorted(chosen)],"edges":shown,"graph":status(c,rid),"view":view,"relations":relations,"total_nodes":total_nodes,"total_edges":total_edges,"truncated":cut or limited,"path":path,"path_edges":path_edges,"path_state":state,"limitation":"Static relationships and recorded source evidence only; not runtime data flow. File-level capability links are not symbol-level proof."}

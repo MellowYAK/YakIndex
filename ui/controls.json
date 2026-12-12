@@ -999,5 +999,192 @@
     "capability": "YI-13",
     "expected": "catalog_review",
     "check": "not_run"
+  },
+  {
+    "id": "graph-view",
+    "screen": "graph",
+    "i18n_key": "graphView",
+    "locator": "data-testid=graph-view",
+    "handler": "setView",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "graph-path-history"
+  },
+  {
+    "id": "graph-direction",
+    "screen": "graph",
+    "i18n_key": "graphDirection",
+    "locator": "data-testid=graph-direction",
+    "handler": "setDirection",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "not_run"
+  },
+  {
+    "id": "graph-depth",
+    "screen": "graph",
+    "i18n_key": "graphDepth",
+    "locator": "data-testid=graph-depth",
+    "handler": "setDepth",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "not_run"
+  },
+  {
+    "id": "graph-relation",
+    "screen": "graph",
+    "i18n_key": "graphRelation",
+    "locator": "data-testid=graph-relation",
+    "handler": "setRelation",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "not_run"
+  },
+  {
+    "id": "graph-limit",
+    "screen": "graph",
+    "i18n_key": "graphLimit",
+    "locator": "data-testid=graph-limit",
+    "handler": "setLimit",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "not_run"
+  },
+  {
+    "id": "graph-overview",
+    "screen": "graph",
+    "i18n_key": "graphOverview",
+    "locator": "data-testid=graph-overview",
+    "handler": "overview",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "not_run"
+  },
+  {
+    "id": "graph-fit",
+    "screen": "graph",
+    "i18n_key": "graphFit",
+    "locator": "data-testid=graph-fit",
+    "handler": "fit",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-zoom-in",
+    "screen": "graph",
+    "i18n_key": "graphFit",
+    "locator": "data-testid=graph-zoom-in",
+    "handler": "zoom",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-zoom-out",
+    "screen": "graph",
+    "i18n_key": "graphFit",
+    "locator": "data-testid=graph-zoom-out",
+    "handler": "zoom",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-unresolved",
+    "screen": "graph",
+    "i18n_key": "unresolved",
+    "locator": "data-testid=graph-unresolved",
+    "handler": "setShowUnknown",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-labels",
+    "screen": "graph",
+    "i18n_key": "graphLabels",
+    "locator": "data-testid=graph-labels",
+    "handler": "setLabels",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-expand",
+    "screen": "graph",
+    "i18n_key": "graphExpand",
+    "locator": "data-testid=graph-expand",
+    "handler": "choose",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "graph-explorer"
+  },
+  {
+    "id": "graph-path-start",
+    "screen": "graph",
+    "i18n_key": "graphStart",
+    "locator": "data-testid=graph-path-start",
+    "handler": "setStart",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-path-history"
+  },
+  {
+    "id": "graph-path-target",
+    "screen": "graph",
+    "i18n_key": "graphTarget",
+    "locator": "data-testid=graph-path-target",
+    "handler": "setTarget",
+    "service": "local",
+    "capability": "YI-13",
+    "expected": "local",
+    "check": "graph-path-history"
+  },
+  {
+    "id": "graph-trace",
+    "screen": "graph",
+    "i18n_key": "graphTrace",
+    "locator": "data-testid=graph-trace",
+    "handler": "trace",
+    "service": "graph_query",
+    "capability": "YI-13",
+    "expected": "graph_query",
+    "check": "graph-path-history"
+  },
+  {
+    "id": "graph-history",
+    "screen": "graph",
+    "i18n_key": "history",
+    "locator": "data-testid=graph-history",
+    "handler": "details",
+    "service": "version_history",
+    "capability": "YI-13",
+    "expected": "version_history",
+    "check": "graph-path-history"
+  },
+  {
+    "id": "graph-related-capability",
+    "screen": "graph",
+    "i18n_key": "capability",
+    "locator": "data-testid=graph-related-capability",
+    "handler": "details",
+    "service": "version_history",
+    "capability": "YI-13",
+    "expected": "version_history",
+    "check": "not_run"
   }
 ]

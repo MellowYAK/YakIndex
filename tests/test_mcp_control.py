@@ -26,7 +26,7 @@ class ManagedMCP(unittest.TestCase):
      async with httpx2.AsyncClient(headers={'Authorization':'Bearer '+token},timeout=10) as http:
       async with streamable_http_client(url,http_client=http) as (read,write,*_):
        async with ClientSession(read,write) as session:
-        info=await session.initialize();self.assertEqual(info.server_info.version,__version__);self.assertEqual(len((await session.list_tools()).tools),39)
+        info=await session.initialize();self.assertEqual(info.server_info.version,__version__);self.assertEqual(len((await session.list_tools()).tools),40)
         for op,args,expected in [('yakindex_project_status',{'root_id':rid},'ok'),('yakindex_project_status',{'root_id':other},'error'),('yakindex_checkpoint_create',{'root_id':rid,'label':'blocked'},'error')]:
          r=await session.call_tool(op,args);d=r.structured_content or json.loads(r.content[0].text);self.assertEqual(d['status'],expected)
     asyncio.run(check())
