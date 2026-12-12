@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Path $out | Out-Null
 # Build from a clean archived source tree, never modify original sources.
 $src=Join-Path $out 'source'
 New-Item -ItemType Directory -Path $src | Out-Null
-git archive --format=zip --output=(Join-Path $out 'source.zip') HEAD
+git archive --format=zip ('--output='+(Join-Path $out 'source.zip')) HEAD
 if($LASTEXITCODE -ne 0){throw 'archive failed'}
 Expand-Archive -LiteralPath (Join-Path $out 'source.zip') -DestinationPath $src
 $node=Join-Path $dev 'node-v26.15.0-win-x64'
