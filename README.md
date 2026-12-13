@@ -54,8 +54,10 @@ Download the [cross-platform preview ZIP](https://github.com/MellowYAK/YakIndex/
 
 ### Windows
 
+Use the Python installer directly or Install-YakIndex.cmd. The native desktop shortcut does not require PowerShell scripts to be enabled.
+
 ```powershell
-.\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
+python install.py --python "C:\path\to\python.exe"
 ```
 
 Double-click **YakIndex** on your desktop. The system tray controls the local engine, browser interface, CLI and optional MCP HTTP server. For terminal examples, choose **Open CLI** in the tray or use the installed environment's `yakindex.exe`.

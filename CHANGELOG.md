@@ -2,6 +2,11 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a9 ? preview
+
+- Native Windows executable tray and CMD installation/launch; no PowerShell execution-policy changes.
+- Safe recovery of orphaned runtime records after reboot.
+
 ## 0.1.0a8 ? preview
 
 ### Added

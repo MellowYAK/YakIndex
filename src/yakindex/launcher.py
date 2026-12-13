@@ -11,6 +11,7 @@ import urllib.request
 import webbrowser
 from .storage import default_db
 from . import __version__
+from .runtime_recovery import orphaned,recover
 
 def state_path(db):
     return db.resolve().parent / (db.name + ".run.json")
@@ -34,7 +35,7 @@ def describe(state):
         if candidate.get("instance_id")==state["instance_id"]:identity=candidate
     except (OSError,ValueError,KeyError):pass
     return {"version":identity.get("version") if identity else None,"launcher_version":__version__,"pid":state["pid"],"port":state["port"],
-            "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if identity else "UNREACHABLE"}
+            "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if identity else "STALE" if orphaned(state) else "UNREACHABLE"}
 
 def serve(db,port):
     from .api import create_app
@@ -73,6 +74,7 @@ def main():
     state=read_state(statefile)
     if a.action=="status":
         print(json.dumps(describe(state) if state else {"version":__version__,"state":"STOPPED"}));return
+    if a.action in {"start","stop"} and state and not ready(state) and recover(statefile,state):state=None
     if a.action=="open":
         if not state or not ready(state):raise SystemExit("Owned server not reachable")
         if not webbrowser.open(f"http://127.0.0.1:{state['port']}/#token={state['token']}"):raise SystemExit("Browser launch failed")

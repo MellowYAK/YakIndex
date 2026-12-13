@@ -1,0 +1,89 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Diagnostics;
+using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+static class Program {
+ static string Home=AppDomain.CurrentDomain.BaseDirectory;
+ static string Py=Path.Combine(Home,@"venv\Scripts\python.exe");
+ static string Exe=Application.ExecutablePath;
+ static string Db=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"YakIndex\index.sqlite3");
+ static string Port="8765";
+ static JavaScriptSerializer Json {get{return new JavaScriptSerializer(){MaxJsonLength=16777216};}}
+ static string Q(string s){return "\""+s.Replace("\"","\\\"")+"\"";}
+ static Dictionary<string,object> Parse(string s){return Json.Deserialize<Dictionary<string,object>>(s);}
+ static string S(Dictionary<string,object> d,string k){object v;return d!=null&&d.TryGetValue(k,out v)&&v!=null?Convert.ToString(v):"";}
+ static object[] A(Dictionary<string,object> d,string k){object v;return d!=null&&d.TryGetValue(k,out v)&&v is System.Collections.IEnumerable&&!(v is string)?((System.Collections.IEnumerable)v).Cast<object>().ToArray():new object[0];}
+ static Dictionary<string,object> D(object o){return o as Dictionary<string,object>;}
+ static bool B(Dictionary<string,object> d,string k){return S(d,k).ToLowerInvariant()=="true";}
+ static string Run(string module,string args){
+  var p=new Process();p.StartInfo=new ProcessStartInfo(Py,"-m "+module+" "+args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Home};
+  using(p){p.Start();var o=p.StandardOutput.ReadToEndAsync();var e=p.StandardError.ReadToEndAsync();if(!p.WaitForExit(60000))throw new Exception("Command still running; inspect status before retrying.");Task.WaitAll(o,e);if(p.ExitCode!=0)throw new Exception(e.Result.Trim());return o.Result;}
+ }
+ static string Args(string action){return action+" --db "+Q(Db);}
+ static Dictionary<string,object> Engine(string action){return Parse(Run("yakindex.launcher",Args(action)+" --port "+Port+" --no-browser"));}
+ static Dictionary<string,object> Mcp(string action){return Parse(Run("yakindex.mcp_control",Args(action)));}
+ static string Key(){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(Db.ToUpperInvariant()))).Replace("-","");}
+ static void Shortcut(bool remove,string desktop){
+  if(String.IsNullOrEmpty(desktop))throw new Exception("Desktop unavailable.");
+  string path=Path.Combine(desktop,"YakIndex.lnk");dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+  if(File.Exists(path)){
+   dynamic old=shell.CreateShortcut(path);string target=(string)old.TargetPath;string arguments=(string)old.Arguments;string oldHome=null;
+   if(String.Equals(Path.GetFileName(target),"YakIndex.exe",StringComparison.OrdinalIgnoreCase))oldHome=Path.GetDirectoryName(target);
+   else if(String.Equals(Path.GetFileName(target),"powershell.exe",StringComparison.OrdinalIgnoreCase)){
+    var m=Regex.Match(arguments,"-File \"([^\"]+)\"$");if(m.Success&&Path.GetFileName(m.Groups[1].Value)=="YakIndex-Tray.ps1")oldHome=Path.GetDirectoryName(m.Groups[1].Value);
+   }
+   var marker=oldHome==null?null:Path.Combine(oldHome,"installed.json");
+   bool owned=marker!=null&&File.Exists(marker)&&String.Equals(Path.GetFullPath(S(Parse(File.ReadAllText(marker)),"install_dir")),Path.GetFullPath(oldHome),StringComparison.OrdinalIgnoreCase);
+   if(!owned)throw new Exception("Existing unrelated shortcut; not changed.");
+   if(remove){if(String.Equals(Path.GetFullPath(oldHome),Path.GetFullPath(Home.TrimEnd(Path.DirectorySeparatorChar)),StringComparison.OrdinalIgnoreCase))File.Delete(path);return;}
+  }else if(remove)return;
+  Directory.CreateDirectory(desktop);dynamic link=shell.CreateShortcut(path);link.TargetPath=Exe;link.Arguments="";link.WorkingDirectory=Home;link.Description="YakIndex local project intelligence";link.IconLocation=Path.Combine(Home,"YakIndex.ico")+",0";link.Save();
+ }
+ static void Log(string message){try{var dir=Path.Combine(Path.GetDirectoryName(Db),"logs");Directory.CreateDirectory(dir);File.AppendAllText(Path.Combine(dir,"native-tray.log"),DateTime.UtcNow.ToString("o")+" "+message+Environment.NewLine);}catch{}}
+ [STAThread] static int Main(string[] args){
+  try{
+   string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+   for(int i=0;i<args.Length;i++){if(args[i]=="--db")Db=Path.GetFullPath(args[++i]);else if(args[i]=="--port")Port=args[++i];else if(args[i]=="--desktop")desktop=args[++i];}
+   Db=Path.GetFullPath(Db);
+   if(args.Contains("--shortcut")||args.Contains("--remove-shortcut")){Shortcut(args.Contains("--remove-shortcut"),desktop);return 0;}
+   string key=Key(),mutexName=@"Local\YakIndex.Tray."+key,eventName=@"Local\YakIndex.Tray.Close."+key;
+   if(args.Contains("--close-existing")){try{using(var ev=EventWaitHandle.OpenExisting(eventName))ev.Set();using(var m=Mutex.OpenExisting(mutexName)){if(!m.WaitOne(45000))return 2;m.ReleaseMutex();}}catch(WaitHandleCannotBeOpenedException){}catch(AbandonedMutexException){}return 0;}
+   if(args.Contains("--check-only")){Engine("status");return 0;}
+   bool created;using(var mutex=new Mutex(true,mutexName,out created)){if(!created)return 0;try{using(var close=new EventWaitHandle(false,EventResetMode.AutoReset,eventName)){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Tray(close));}}finally{mutex.ReleaseMutex();}}
+   return 0;
+  }catch(Exception e){Log(e.Message);if(!args.Contains("--shortcut")&&!args.Contains("--remove-shortcut")&&!args.Contains("--check-only"))MessageBox.Show(e.Message,"YakIndex");return 1;}
+ }
+ sealed class Tray:ApplicationContext {
+  NotifyIcon icon=new NotifyIcon();ContextMenuStrip menu=new ContextMenuStrip();System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
+  Icon brand=new Icon(Path.Combine(Home,"YakIndex.ico"));EventWaitHandle close;bool busy,polling,exiting,pulse,first=true;
+  Dictionary<string,object> e,m,a;ToolStripMenuItem title,activity,ms,start,stop,open,mstart,mstop,settings,copy,config,exit;
+  ToolStripMenuItem Item(string text,Action action){var i=new ToolStripMenuItem(text);if(action==null)i.Enabled=false;else i.Click+=(s,x)=>action();menu.Items.Add(i);return i;}
+  void Sep(){menu.Items.Add(new ToolStripSeparator());}
+  public Tray(EventWaitHandle ev){
+   close=ev;title=Item("YakIndex - STARTING",null);activity=Item("Index: UNKNOWN",null);start=Item("Start engine",()=>Act(()=>Engine("start")));open=Item("Open graphical interface",()=>Act(()=>Engine("open")));Item("Open activity dashboard",()=>Act(()=>Engine("open")));stop=Item("Stop engine",()=>Act(()=>Engine("stop")));Sep();ms=Item("MCP HTTP: UNKNOWN",null);settings=Item("MCP settings (projects / permissions)",Configure);mstart=Item("Start MCP server",()=>{if(!B(m,"configured"))Configure();if(B(m,"configured"))Act(()=>Mcp("start"));});mstop=Item("Stop MCP server",()=>Act(()=>Mcp("stop")));copy=Item("Copy MCP endpoint URL",()=>{if(S(m,"url")!="")Clipboard.SetText(S(m,"url"));});config=Item("Open MCP configuration folder",()=>Process.Start("explorer.exe",Q(Path.GetDirectoryName(Db))));Sep();Item("Open CLI",()=>Process.Start(new ProcessStartInfo("cmd.exe","/K "+Q(Path.Combine(Home,@"venv\Scripts\yakindex.exe"))+" --help"){WorkingDirectory=Path.Combine(Home,@"venv\Scripts")}));Item("Open logs",()=>{string p=Path.Combine(Path.GetDirectoryName(Db),"logs");Directory.CreateDirectory(p);Process.Start("explorer.exe",Q(p));});Item("Refresh status",Poll);Item("About / version history",About);exit=Item("Exit YakIndex",ExitRequest);
+   icon.Icon=brand;icon.Text="YakIndex - STARTING";icon.ContextMenuStrip=menu;icon.Visible=true;icon.DoubleClick+=(s,x)=>{if(S(e,"state")=="ACTIVE")Act(()=>Engine("open"));};
+   timer.Interval=1500;timer.Tick+=(s,x)=>{if(!busy&&close.WaitOne(0)){ExitRequest();return;}Poll();};timer.Start();
+  }
+  async void Poll(){if(polling||busy||exiting)return;polling=true;try{
+    var result=await Task.Run(()=>new[]{Engine("status"),Mcp("status"),Parse(Run("yakindex.activity","--db "+Q(Db)))});
+    e=result[0];m=result[1];a=result[2];Update();
+    if(first){first=false;if(S(e,"state")=="STOPPED"||S(e,"state")=="STALE")Act(()=>Engine("start"));}
+   }catch(Exception x){Log(x.Message);title.Text="YakIndex - status unavailable";icon.Icon=SystemIcons.Warning;}finally{polling=false;}}
+  void Update(){string state=S(e,"state"),v=S(e,"version"),act=S(a,"state"),mc=S(m,"state");title.Text="YakIndex "+v+" - "+state;activity.Text="Index: "+act;ms.Text="MCP HTTP: "+mc+" "+S(m,"role");pulse=!pulse;icon.Icon=act=="RUNNING"||act=="RECENT_UPDATE"?(pulse?SystemIcons.Information:brand):state=="ACTIVE"?brand:SystemIcons.Warning;string tip="YakIndex "+v+" - "+(act=="RUNNING"||act=="RECENT_UPDATE"?"INDEX "+act:state);icon.Text=tip.Substring(0,Math.Min(63,tip.Length));start.Enabled=!busy&&(state=="STOPPED"||state=="STALE");stop.Enabled=!busy&&(state=="ACTIVE"||state=="STALE");open.Enabled=!busy&&state=="ACTIVE";mstart.Enabled=!busy&&(mc=="STOPPED"||mc=="STALE");mstop.Enabled=!busy&&(mc=="ACTIVE"||mc=="STALE");settings.Enabled=!busy&&(mc=="STOPPED"||mc=="STALE");copy.Enabled=config.Enabled=B(m,"configured");exit.Enabled=!busy;}
+  async void Act(Func<Dictionary<string,object>> action){if(busy)return;busy=true;Update();try{await Task.Run(action);}catch(Exception x){Log(x.Message);icon.ShowBalloonTip(4000,"YakIndex","Action failed. See local logs.",ToolTipIcon.Warning);}finally{busy=false;Poll();}}
+  async void ExitRequest(){if(busy||exiting)return;exiting=true;try{await Task.Run(()=>Engine("stop"));ExitThread();}catch(Exception x){exiting=false;Log(x.Message);icon.ShowBalloonTip(4000,"YakIndex","Shutdown not confirmed. See logs.",ToolTipIcon.Warning);}}
+  void About(){try{var d=Parse(Run("yakindex.about","--db "+Q(Db)));var sb=new StringBuilder("YakIndex "+S(d,"version")+"\r\nEngine: "+S(e,"state")+" "+S(e,"version")+"\r\nInstalled: "+S(d,"installed_at")+"\r\nBuilt: "+S(d,"built_at")+"\r\nSource: "+S(d,"source_commit")+"\r\n\r\nPRODUCT VERSION HISTORY (offline)\r\n");foreach(var r in A(d,"history")){var z=D(r);sb.AppendLine("\r\n"+S(z,"version")+" - "+S(z,"status"));sb.AppendLine("Installed: "+S(z,"installed_at"));foreach(string k in new[]{"added","fixed","changed"})foreach(var n in A(z,k))sb.AppendLine(k.ToUpper()+": "+n);}using(var f=new Form(){Text="About YakIndex",Width=690,Height=540,StartPosition=FormStartPosition.CenterScreen}){f.Controls.Add(new TextBox(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Text=sb.ToString()});f.ShowDialog();}}catch(Exception x){MessageBox.Show(x.Message,"YakIndex");}}
+  void Configure(){try{var rows=((System.Collections.IEnumerable)Json.DeserializeObject(Run("yakindex","--db "+Q(Db)+" projects"))).Cast<object>().ToArray();if(rows==null||rows.Length==0){MessageBox.Show("Register a project first.");return;}using(var f=new Form(){Text="MCP settings",Width=560,Height=385,StartPosition=FormStartPosition.CenterScreen}){var list=new CheckedListBox(){Left=12,Top=38,Width=515,Height=190,CheckOnClick=true};var roots=A(m,"roots").Select(x=>Convert.ToString(x)).ToArray();foreach(var r in rows)list.Items.Add(S(D(r),"path"),roots.Contains(S(D(r),"id")));var role=new ComboBox(){Left=12,Top=240,Width=140,DropDownStyle=ComboBoxStyle.DropDownList};role.Items.AddRange(new[]{"read","write","review"});role.SelectedItem=S(m,"role")==""?"read":S(m,"role");var ok=new Button(){Text="Save scope",Left=12,Top=280,Width=120,DialogResult=DialogResult.OK};var cancel=new Button(){Text="Cancel",Left=145,Top=280,DialogResult=DialogResult.Cancel};f.Controls.AddRange(new Control[]{new Label(){Text="Select allowed projects. Local HTTP only.",Left=12,Top=10,Width=510},list,role,ok,cancel});f.AcceptButton=ok;f.CancelButton=cancel;if(f.ShowDialog()!=DialogResult.OK)return;if(list.CheckedIndices.Count==0)throw new Exception("Select at least one project.");string args=Args("configure")+" --role "+role.SelectedItem;foreach(int i in list.CheckedIndices)args+=" --root "+Q(S(D(rows[i]),"id"));m=Parse(Run("yakindex.mcp_control",args));Update();}}catch(Exception x){Log(x.Message);MessageBox.Show(x.Message,"YakIndex MCP");}}
+  protected override void ExitThreadCore(){timer.Stop();icon.Visible=false;icon.Dispose();menu.Dispose();brand.Dispose();timer.Dispose();base.ExitThreadCore();}
+ }
+}

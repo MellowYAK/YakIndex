@@ -1,5 +1,7 @@
 param([string]$Desktop=[Environment]::GetFolderPath('DesktopDirectory'),[switch]$Remove)
 $ErrorActionPreference='Stop'
+$native=Join-Path $PSScriptRoot 'YakIndex.exe'
+if(Test-Path $native){$mode=if($Remove){'--remove-shortcut'}else{'--shortcut'};& $native $mode --desktop $Desktop;exit $LASTEXITCODE}
 if(!$Desktop){throw 'Interactive user desktop unavailable'}
 $tray=Join-Path $PSScriptRoot 'YakIndex-Tray.ps1'
 $path=Join-Path $Desktop 'YakIndex.lnk'

@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a9",
+    "status": "preview",
+    "added": [
+      "Native Windows notification-area executable and CMD installation and launch entry points."
+    ],
+    "fixed": [
+      "Desktop shortcut works without PowerShell script execution.",
+      "Conservative recovery of orphaned runtime records after reboot; preserves live processes and MCP scope."
+    ],
+    "changed": [
+      "No change to system PowerShell execution policy."
+    ]
+  },
+  {
     "version": "0.1.0a8",
     "status": "preview",
     "added": [

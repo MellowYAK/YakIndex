@@ -9,7 +9,7 @@ class LauncherIdentityTest(unittest.TestCase):
             actual=launcher.describe(state)
         self.assertEqual(actual["version"],"different-running-version")
         self.assertEqual(actual["state"],"ACTIVE")
-        with patch.object(launcher,"request",return_value={"instance_id":"other","version":"untrusted"}):
+        with patch.object(launcher,"request",return_value={"instance_id":"other","version":"untrusted"}), patch.object(launcher,"orphaned",return_value=False):
             actual=launcher.describe(state)
         self.assertIsNone(actual["version"])
         self.assertEqual(actual["state"],"UNREACHABLE")

@@ -10,6 +10,9 @@ def main():
     if a.db is None:
         a.db=Path(subprocess.check_output([str(py),"-c","from yakindex.storage import default_db;print(default_db())"],text=True).strip())
     if a.db.resolve().is_relative_to(root):raise ValueError("Database inside installation")
+    if os.name=="nt" and (root/"YakIndex.exe").is_file():
+        subprocess.run([str(root/"YakIndex.exe"),"--close-existing","--db",str(a.db)],check=True)
+        subprocess.run([str(root/"YakIndex.exe"),"--remove-shortcut"],check=True)
     subprocess.run([str(py),"-m","yakindex.launcher","stop","--db",str(a.db)],check=True)
     if Path(sys.executable).resolve().is_relative_to(root):raise ValueError("Run using external Python")
     os.chdir(root.parent);shutil.rmtree(root)

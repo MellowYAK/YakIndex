@@ -3,6 +3,7 @@ import argparse,json,os,secrets,subprocess,sys,time,tempfile,urllib.request
 from pathlib import Path
 from .storage import default_db
 from . import __version__
+from .runtime_recovery import orphaned,recover
 
 def paths(db):return db.with_name(db.name+'.mcp-config.json'),db.with_name(db.name+'.mcp-run.json')
 def load(p):return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
@@ -18,7 +19,7 @@ def private_write(p,data,exclusive=False):
     finally:Path(tmp).unlink(missing_ok=True)
 def configure(db,roots,role,port):
     config,run=paths(db)
-    if run.exists():raise ValueError('Stop managed MCP before changing scope')
+    if run.exists() and not recover(run,load(run)):raise ValueError('Stop managed MCP before changing scope')
     if not roots or role not in {'read','write','review'} or not 1024<=port<=65535:raise ValueError('Explicit root scope, role and port required')
     from .service import Service
     svc=Service(db)
@@ -36,7 +37,7 @@ def identity(s):
     except (OSError,ValueError,KeyError):return None
 def status(db):
     cp,rp=paths(db);c=load(cp);s=load(rp);i=identity(s) if s else None
-    return {'state':'ACTIVE' if i else 'UNREACHABLE' if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'transport':'streamable-http','stdio':'independent on-demand local clients'}
+    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'transport':'streamable-http','stdio':'independent on-demand local clients'}
 def serve(db):
     from .mcp_server import build,Bearer
     from .access import Access
@@ -62,6 +63,7 @@ def serve(db):
 def start(db):
     cp,rp=paths(db);c=load(cp);s=load(rp)
     if not c:raise ValueError('Configure MCP scope first')
+    if s and not identity(s) and recover(rp,s):s=None
     if s:
         if not identity(s):raise ValueError('Existing MCP state unreachable; inspect, no process killed')
         return status(db)
@@ -76,6 +78,7 @@ def start(db):
     raise ValueError('MCP readiness not confirmed')
 def stop(db):
     _,rp=paths(db);s=load(rp)
+    if s and not identity(s) and recover(rp,s):s=None
     if not s:return status(db)
     if not identity(s):raise ValueError('Owned MCP unreachable; no process killed')
     if control(s,'shutdown').get('instance_id')!=s['instance_id']:raise ValueError('MCP identity mismatch')

@@ -30,11 +30,18 @@ def main():
     subprocess.run([str(vp),"-m","pip","check"],check=True)
     for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","YakIndex-Tray.ps1","YakIndex-Shortcut.ps1","YakIndex.ico","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
         shutil.copy2(source/name,target/name)
+    for name in ("Start-YakIndex.cmd","Stop-YakIndex.cmd","Uninstall-YakIndex.cmd"):
+        if (source/name).is_file():shutil.copy2(source/name,target/name)
     if (source/"CHANGELOG.md").is_file():shutil.copy2(source/"CHANGELOG.md",target/"CHANGELOG.md")
     if (source/"docs").is_dir():shutil.copytree(source/"docs",target/"docs")
     if (source/"integration").is_dir():shutil.copytree(source/"integration",target/"integration")
+    if os.name=="nt":
+        compiler=Path(os.environ["WINDIR"])/"Microsoft.NET"/"Framework64"/"v4.0.30319"/"csc.exe"
+        if not compiler.is_file():compiler=compiler.parents[2]/"Framework"/"v4.0.30319"/"csc.exe"
+        if not compiler.is_file():raise RuntimeError("Windows .NET Framework C# compiler unavailable")
+        subprocess.run([str(compiler),"/nologo","/target:winexe","/r:System.Windows.Forms.dll","/r:System.Drawing.dll","/r:System.Web.Extensions.dll","/r:Microsoft.CSharp.dll","/win32icon:"+str(target/"YakIndex.ico"),"/out:"+str(target/"YakIndex.exe"),str(source/"YakIndex-Windows.cs")],check=True)
     (target/"installed.json").write_text(json.dumps({"version":version,"source_commit":manifest["source_commit"],"wheel_sha256":wheels[0]["sha256"],"install_dir":str(target),"built_at":manifest.get("built_at"),"installed_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
     if os.name=="nt" and not a.no_shortcut:
-        subprocess.run(["powershell.exe","-NoProfile","-STA","-File",str(target/"YakIndex-Shortcut.ps1")],check=True)
+        subprocess.run([str(target/"YakIndex.exe"),"--shortcut"],check=True)
     print(f"Installed {version} to {target}")
 if __name__=="__main__":main()
