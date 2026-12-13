@@ -289,6 +289,7 @@ def merge(s,rid,revision):
     for key,row in sorted(groups.items()):
         row.setdefault("observations",[])
         row.setdefault("annotation",{})
+        row["observations"]=sorted({canon(v):v for v in row["observations"]}.values(),key=lambda v:(v["path"],canon(v["data"])))
         # Provenance hash changes alone refresh evidence without creating false semantic history.
         fp=digest({**row,"observations":[{"path":v["path"],"data":v["data"]} for v in row["observations"]]})
         prior=old.pop(key,None);payload=canon(row)
@@ -311,7 +312,7 @@ def refresh(s,rid,root,assets,revision):
     stats={"parsed":0,"reused":0,"removed_inputs":0,"record_changes":0};scopes=defaultdict(set)
     def cache(key,path,sha,reader):
         prev=cached.pop(key,None)
-        if prev and prev["sha256"]==sha and prev["parser"]==PARSER and prev["path"]==path:
+        if prev and prev["sha256"]==sha and prev["parser"]==PARSER and prev["path"]==path and "manifest_changed_or_unreadable" not in json.loads(prev["gaps"]):
             stats["reused"]+=1
             return json.loads(prev["facts"])
         rows,gaps=reader()
@@ -341,10 +342,11 @@ def refresh(s,rid,root,assets,revision):
     return stats
 
 def rows(s,rid,kind="",query="",limit=100,offset=0,include_removed=False):
-    limit=min(500,max(1,int(limit)));offset=max(0,int(offset));query=str(query).casefold()[:200]
+    limit=min(20000,max(1,int(limit)));offset=max(0,int(offset));query=str(query).casefold()[:200]
+    kinds=set(kind.split(",")) if kind else set()
     result=[]
     for r in s.conn.execute("SELECT * FROM project_record WHERE root_id=? ORDER BY kind,ecosystem,scope,name",(rid,)):
-        if (kind and r["kind"]!=kind) or (not include_removed and r["state"]!="CURRENT"):continue
+        if (kinds and r["kind"] not in kinds) or (not include_removed and r["state"]!="CURRENT"):continue
         p=json.loads(r["payload"])
         if query and query not in canon(p).casefold():continue
         result.append({**p,"fingerprint":r["fingerprint"],"updated_at":r["updated_at"],"state":r["state"]})
@@ -391,6 +393,8 @@ def put(s,rid,record,expected_fingerprint=None):
             if not c.execute("SELECT 1 FROM project_record WHERE root_id=? AND id=? AND state='CURRENT'",(rid,target)).fetchone():raise ValueError("Dependency outside current scope")
         for target in clean.get("capability_ids",[]):
             if not c.execute("SELECT 1 FROM capability WHERE root_id=? AND id=?",(rid,target)).fetchone():raise ValueError("Capability outside current scope")
+        previous=c.execute("SELECT data FROM project_record_annotation WHERE root_id=? AND id=?",(rid,key)).fetchone()
+        if previous:clean={**json.loads(previous["data"]),**clean}
         clean["assertion"]="AGENT_RECORDED_NOT_RUNTIME_VERIFIED"
         c.execute("INSERT INTO project_record_annotation VALUES(?,?,?,?,?,?,?) ON CONFLICT(root_id,id) DO UPDATE SET data=excluded.data",(rid,key,kind,eco,scope,normalized(name,eco),canon(clean)))
         revision=c.execute("SELECT coalesce(max(revision),0) FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
@@ -399,8 +403,9 @@ def put(s,rid,record,expected_fingerprint=None):
         return {**json.loads(r["payload"]),"fingerprint":r["fingerprint"],"state":r["state"]}
     except BaseException:c.rollback();raise
 
-def manifest(s,rid):
-    c=s.conn;data=rows(s,rid,limit=500);items=data["items"];by_id={r["id"]:r for r in items}
+def manifest(s,rid,limit=500):
+    limit=min(20000,max(1,int(limit)))
+    c=s.conn;data=rows(s,rid,limit=20000);items=data["items"];by_id={r["id"]:r for r in items}
     lookup={(r["ecosystem"],r["scope"],r["name"]):r["id"] for r in items if r["kind"] in {"dependency","service","runtime"}}
     gaps=[];edges={};entries=[]
     for r in items:
@@ -409,8 +414,8 @@ def manifest(s,rid):
         locked=sorted({x["locked_version"] for x in obs if x.get("locked_version")})
         installed=sorted({x["installed_version"] for x in obs if x.get("installed_version")})
         exact={x[2:] for x in required if x.startswith("==") and "*" not in x}
-        if not installed:state="NOT_OBSERVED"
-        elif len(exact)>1:state="CONFLICTING_EXACT_REQUIREMENTS"
+        if len(exact)>1:state="CONFLICTING_EXACT_REQUIREMENTS"
+        elif not installed:state="NOT_OBSERVED"
         elif exact and not exact.intersection(installed):state="VERSION_MISMATCH"
         elif exact and all(x.startswith("==") and "*" not in x for x in required):state="MATCHED_EXACT"
         elif locked and not set(locked).intersection(installed):state="LOCK_VERSION_DIFFERS"
@@ -439,6 +444,6 @@ def manifest(s,rid):
     if data["total"]>len(items):gaps.append({"kind":"manifest_record_limit","total":data["total"]})
     g=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
     return {"schema":"yakindex.installation-manifest/1","root_id":rid,"basis":dict(g) if g else None,
-            "records":entries,"install_order":order,"gaps":gaps[:2000],"gap_count":len(gaps),
+            "records":entries[:limit],"record_count":data["total"],"truncated":len(entries)>limit or data["total"]>len(entries),"install_order":order,"gaps":gaps[:2000],"gap_count":len(gaps),
             "complete":False,"status":"OBSERVED_REQUIREMENTS_NOT_AN_INSTALLATION",
             "limitations":["Current indexed source basis only; historical release manifests are not synthesized.","Range compatibility, external installations, active/published product versions and undocumented infrastructure need explicit evidence.","Installation commands are metadata only; never executed by this inventory."]}

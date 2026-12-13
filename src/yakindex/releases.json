@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.0a10",
+    "status": "preview",
+    "added": [
+      "Incremental dependency, application, infrastructure, configuration and version inventory with SHA-256 input cache, scoped annotations and installation manifest export.",
+      "Durable job acknowledgments, shared activity status, action feedback and animated interface."
+    ],
+    "fixed": [
+      "Repeated UI index requests reuse an existing queued/running job; unchanged asset records no longer rewritten.",
+      "Watcher reconciles on observed events plus periodic full audit instead of hashing the entire project every two seconds."
+    ],
+    "changed": [
+      "Schema 12; current manifest observations and explicit gaps, not an installer or exhaustive machine audit."
+    ]
+  },
+  {
     "version": "0.1.0a9",
     "status": "preview",
     "added": [

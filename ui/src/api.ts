@@ -3,5 +3,11 @@ let token=new URLSearchParams(location.hash.slice(1)).get("token")||sessionStora
 if(location.hash){history.replaceState(null,"",location.pathname+location.search);if(token)sessionStorage.setItem("yakindex-token",token)}
 export const hasToken=()=>!!token;
 export function setToken(v:string){token=v;sessionStorage.setItem("yakindex-token",v)}
-export async function request(path:string,body?:Data){const r=await fetch("/api/v1/"+path,{method:body===undefined?"GET":"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok||data.status==="error")throw Error(data.errors?.join("; ")||data.detail||data.error||String(r.status));return data.data??data}
+const inflight=new Map<string,Promise<Data>>();
+export function request(path:string,body?:Data):Promise<Data>{
+ const method=body===undefined?"GET":"POST",encoded=body===undefined?undefined:JSON.stringify(body),key=method+":"+path+":"+encoded;
+ const prior=inflight.get(key);if(prior)return prior;
+ const task=(async()=>{const r=await fetch("/api/v1/"+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:encoded});const data=await r.json();if(!r.ok||data.status==="error")throw Error(data.errors?.join("; ")||data.detail||data.error||String(r.status));return data.data??data})();
+ inflight.set(key,task);void task.then(()=>inflight.delete(key),()=>inflight.delete(key));return task;
+}
 export const call=(op:string,root_id?:string,args:Data={})=>request("call/"+op,{root_id,args});

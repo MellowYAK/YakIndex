@@ -14,19 +14,22 @@ from .workspace import now,uid
 def create_app(db,token,port=8765,ui_dir=None):
     if len(token)<32:raise ValueError("A random local API token is required")
     db=Path(db).resolve()
-    lock=threading.Lock();state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None}
+    lock=threading.Lock();job_lock=threading.Lock();workers={};state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None,"phase":"STOPPED"}
     def watch_status():
-        return {"running":bool(state["thread"] and state["thread"].is_alive()),"root_id":state["root_id"],"error":state["error"],"last_result":state["last_result"]}
+        return {"running":bool(state["thread"] and state["thread"].is_alive()),"root_id":state["root_id"],"error":state["error"],"last_result":state["last_result"],"phase":state["phase"]}
     def stop_watch():
         with lock:
-            if state["stop"]:state["stop"].set()
+            if state["stop"]:state["phase"]="STOPPING";state["stop"].set()
             thread=state["thread"]
         if thread:thread.join(190)
+        if not thread or not thread.is_alive():state["phase"]="STOPPED"
         return watch_status()
     @asynccontextmanager
     async def lifespan(app):
         yield
         stop_watch()
+        with job_lock:active=list(workers.values())
+        for worker in active:worker.join()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     access=Access(db,[],"owner")
     @app.middleware("http")
@@ -66,6 +69,29 @@ def create_app(db,token,port=8765,ui_dir=None):
         if not isinstance(args,dict):raise HTTPException(400,"Invalid args")
         result=access.call(operation,rid,**args)
         return JSONResponse(result,200 if result["status"]=="ok" else 400)
+    @app.post("/api/v1/index/start")
+    def start_index(body:dict):
+        from . import jobs
+        rid=body.get("root_id");jid=body.get("job_id");request_key=body.get("request_key")
+        svc=Service(db)
+        try:
+            with job_lock:
+                svc.root(rid)
+                job=jobs.status(svc,rid,jid) if jid else jobs.enqueue(svc,rid,request_key)
+                jid=job["id"]
+                if job["state"]=="QUEUED" and jid not in workers:
+                    def worker():
+                        local=None
+                        try:
+                            local=Service(db);jobs.refresh(local,rid,job_id=jid)
+                        finally:
+                            if local:local.close()
+                            with job_lock:workers.pop(jid,None)
+                    thread=threading.Thread(target=worker,name="YakIndexJob",daemon=False)
+                    workers[jid]=thread;thread.start()
+                return job
+        except (ValueError,KeyError,OSError) as exc:raise HTTPException(400,str(exc))
+        finally:svc.close()
     @app.post("/api/v1/register")
     def register(body:dict):
         svc=Service(db)
@@ -83,10 +109,12 @@ def create_app(db,token,port=8765,ui_dir=None):
         finally:svc.close()
         with lock:
             if state["thread"] and state["thread"].is_alive():raise HTTPException(409,"Watcher already running")
-            stop=threading.Event();state.update(stop=stop,root_id=rid,error=None,last_result=None)
+            stop=threading.Event();state.update(stop=stop,root_id=rid,error=None,last_result=None,phase="STARTING")
             def worker():
-                try:watch(db,rid,2,stop,lambda r:state.update(last_result=r))
-                except Exception as exc:state["error"]=str(exc)
+                try:watch(db,rid,2,stop,lambda r:state.update(last_result=r),lambda:state.update(phase="WATCHING"))
+                except Exception as exc:state.update(error=str(exc),phase="FAILED")
+                finally:
+                    if state["phase"]!="FAILED":state["phase"]="STOPPED"
             state["thread"]=threading.Thread(target=worker,name="YakIndexWatcher",daemon=True);state["thread"].start()
         return watch_status()
     @app.post("/api/v1/watch/stop")

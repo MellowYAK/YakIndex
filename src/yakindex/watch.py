@@ -43,7 +43,7 @@ class EventJournal(FileSystemEventHandler):
             with svc.conn:svc.conn.executemany("INSERT INTO fs_event(root_id,session_id,event_type,path,dest_path,observed_at,detail) VALUES(?,?,?,?,?,?,?)",[(rid,session,*row) for row in rows])
         return len(rows)
 
-def watch(db,root_id,interval=2.0,stop=None,on_result=None):
+def watch(db,root_id,interval=2.0,stop=None,on_result=None,on_ready=None):
     if interval<0.5:raise ValueError("Minimum interval is 0.5 seconds")
     svc=Service(db);observer=Observer();session=uid();started=False
     def marker(kind,detail):
@@ -53,16 +53,19 @@ def watch(db,root_id,interval=2.0,stop=None,on_result=None):
         observer.schedule(journal,str(root),recursive=True)
         observer.start();started=True
         marker("session_start",{"backend":type(observer).__name__,"coverage":"BEST_EFFORT_NATIVE_EVENTS"})
+        if on_ready:on_ready()
+        dirty=True;last_scan=0.0
         while stop is None or not stop.is_set():
-            journal.drain(svc,root_id,session)
+            dirty=bool(journal.drain(svc,root_id,session)) or dirty
             if not observer.is_alive():
                 marker("coverage_gap",{"reason":"observer stopped"});raise RuntimeError("Filesystem observer stopped")
-            result=svc.index(root_id)
-            journal.drain(svc,root_id,session)
-            if on_result:on_result(result)
+            if dirty or time.monotonic()-last_scan>=60:
+                result=svc.index(root_id);last_scan=time.monotonic()
+                dirty=bool(journal.drain(svc,root_id,session))
+                if on_result:on_result(result)
             deadline=time.monotonic()+interval
             while time.monotonic()<deadline and (stop is None or not stop.is_set()):
-                journal.drain(svc,root_id,session)
+                dirty=bool(journal.drain(svc,root_id,session)) or dirty
                 delay=min(0.1,max(0,deadline-time.monotonic()))
                 if stop is None:time.sleep(delay)
                 else:stop.wait(delay)

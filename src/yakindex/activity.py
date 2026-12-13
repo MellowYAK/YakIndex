@@ -42,7 +42,7 @@ def snapshot(db,rid=None):
                 d=dict(row);d["state"]="RUNNING" if age(d["started_at"])<600 and alive(d["pid"]) else "UNCONFIRMED";active.append(d)
             running+=sum(x["state"]=="RUNNING" for x in active);uncertain+=sum(x["state"]=="UNCONFIRMED" for x in active)
             last=c.execute("SELECT * FROM index_activity WHERE root_id=? AND finished_at IS NOT NULL ORDER BY rowid DESC LIMIT 1",(key,)).fetchone();last=dict(last) if last else None
-            if last:last["result"]=json.loads(last["result"]);recent|=age(last["finished_at"])<8 and bool({k:v for k,v in last["result"].get("counts",{}).items() if k!="unchanged" and v})
+            if last:last["result"]=json.loads(last["result"]);recent|=age(last["finished_at"])<8 and (bool({k:v for k,v in last["result"].get("counts",{}).items() if k!="unchanged" and v}) or bool(last["result"].get("dependency_stats",{}).get("record_changes")))
             g=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(key,)).fetchone();g=dict(g) if g else None
             changes=[dict(x) for x in c.execute("SELECT h.path,h.event,h.observed_at,h.revision FROM asset_history h JOIN asset a ON a.id=h.asset_id WHERE a.root_id=? ORDER BY h.revision DESC,h.path LIMIT 30",(key,))]
             sem=c.execute("SELECT kind,created_at,object_id FROM semantic_event WHERE root_id=? ORDER BY rowid DESC LIMIT 1",(key,)).fetchone();sem=dict(sem) if sem else None
@@ -51,7 +51,8 @@ def snapshot(db,rid=None):
             recent|=any(age(at)<8 for at in [sem and sem["created_at"],ann and ann["at"],cov and cov["recorded_at"]])
             eligible=c.execute("SELECT count(*) FROM asset WHERE root_id=? AND status='present' AND kind='source' AND size<=2000000",(key,)).fetchone()[0]
             reviewed=c.execute("SELECT count(*) FROM asset a WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND a.size<=2000000 AND (SELECT v.state FROM analysis_coverage v WHERE v.root_id=a.root_id AND v.asset_id=a.id AND v.sha256=a.sha256 ORDER BY v.rowid DESC LIMIT 1) IN ('COMPLETE','NO_CAPABILITY')",(key,)).fetchone()[0]
-            projects.append({"root_id":key,"project_id":r["project_id"],"path":r["path"],"active":active,"last_scan":last,"generation":g,"changes":changes,"last_semantic":sem,"last_annotation":ann,"last_coverage":cov,"eligible_sources":eligible,"reviewed_current_hashes":reviewed,"pending_coverage":eligible-reviewed})
+            from .jobs import latest
+            projects.append({"latest_job":latest(c,key),"root_id":key,"project_id":r["project_id"],"path":r["path"],"active":active,"last_scan":last,"generation":g,"changes":changes,"last_semantic":sem,"last_annotation":ann,"last_coverage":cov,"eligible_sources":eligible,"reviewed_current_hashes":reviewed,"pending_coverage":eligible-reviewed})
         return {"state":"RUNNING" if running else "UNCONFIRMED" if uncertain else "RECENT_UPDATE" if recent else "IDLE","projects":projects,"running":running,"unconfirmed":uncertain,"note":"Running is process-liveness plus persisted start record; no claim of AI work outside YakIndex. Coverage is explicit current-hash review."}
     finally:c.close()
 

@@ -87,6 +87,9 @@ def connect(db):
         if version==11:
             from .project_inventory import SCHEMA as INVENTORY_SCHEMA
             for statement in INVENTORY_SCHEMA:c.execute(statement)
+            c.execute("ALTER TABLE index_job ADD COLUMN request_key TEXT")
+            c.execute("ALTER TABLE index_job ADD COLUMN runner_pid INTEGER")
+            c.execute("CREATE UNIQUE INDEX index_job_request ON index_job(root_id,request_key) WHERE request_key IS NOT NULL")
             c.execute("PRAGMA user_version=12")
             version=12
         if version!=12:

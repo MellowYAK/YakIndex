@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a10 — preview
+
+- Incremental SHA-256-based project requirement inventory, source evidence, history and installation manifest.
+- Visible action feedback, durable queued/running jobs, input deduplication, event-driven watcher with periodic audit, and localized inventory screens.
+- Schema 12; no new independent index. Unknown software and compatibility remain explicit gaps.
+
 ## 0.1.0a9 ? preview
 
 - Native Windows executable tray and CMD installation/launch; no PowerShell execution-policy changes.

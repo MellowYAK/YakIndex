@@ -143,3 +143,8 @@ Open **About** in the browser UI or **About / version history** in the Windows t
 ---
 
 **Keep the knowledge. Change the agent. Build with context.**
+
+## Project requirements and installation planning (a10)
+
+Dependencies, Applications, Infrastructure, Configuration, and Project Versions now share the canonical index. Known Python, npm, Go, Cargo, .NET and container manifests are parsed locally and cached by SHA-256; local venv and direct node package metadata are observed without executing project code. A scoped agent can supplement missing details with `inventory_put` using the current fingerprint. `installation_manifest` exports known requirements and unresolved gaps, not an actual installation. Version evidence distinguishes source/document claims from observed installation; remote/latest/active claims are not inferred. Full reconciliation still hashes file bytes to catch same-size/same-mtime changes; unchanged manifest extraction, graph parsing and semantic review are reused. Auto-index uses native events and a periodic 60-second audit.
+
