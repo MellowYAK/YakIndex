@@ -20,13 +20,17 @@ def private_write(p,data,exclusive=False):
 def configure(db,roots,role,port):
     config,run=paths(db)
     if run.exists() and not recover(run,load(run)):raise ValueError('Stop managed MCP before changing scope')
+    old=load(config)
+    if port is None:port=old['port'] if old else 8766
     if not roots or role not in {'read','write','review'} or not 1024<=port<=65535:raise ValueError('Explicit root scope, role and port required')
     from .service import Service
     svc=Service(db)
     try:
         for rid in roots:svc.root(rid)
     finally:svc.close()
-    private_write(config,{'roots':sorted(set(roots)),'role':role,'port':port,'token':secrets.token_urlsafe(48)})
+    roots=sorted(set(roots))
+    token=old['token'] if old and old['roots']==roots and old['role']==role else secrets.token_urlsafe(48)
+    private_write(config,{'roots':roots,'role':role,'port':port,'token':token})
     return status(db)
 def control(s,action):
     req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/_yakindex/{action}",data=b'{}' if action=='shutdown' else None,headers={'Authorization':'Bearer '+s['control_token']},method='POST' if action=='shutdown' else 'GET')
@@ -87,7 +91,7 @@ def stop(db):
         time.sleep(.1)
     raise ValueError('MCP shutdown not confirmed')
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int,default=8766);a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
         result=configure(db,a.root,a.role,a.port) if a.action=='configure' else {'start':start,'stop':stop,'status':status}[a.action](db)

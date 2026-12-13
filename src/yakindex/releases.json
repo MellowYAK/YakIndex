@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a11",
+    "status": "preview",
+    "added": [
+      "Manual or random free port selection for local UI/API and MCP HTTP, in Settings and Windows tray.",
+      "Saved and active port/endpoint display; owner-local CLI configuration."
+    ],
+    "fixed": [
+      "Port-only changes preserve MCP token and scope; scope configuration retains the selected port."
+    ],
+    "changed": [
+      "Random selection is persisted; engine change applies after restart, MCP must be stopped before port change. Loopback remains mandatory."
+    ]
+  },
+  {
     "version": "0.1.0a10",
     "status": "preview",
     "added": [

@@ -49,6 +49,20 @@ def create_app(db,token,port=8765,ui_dir=None):
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
         return response
+    @app.get("/api/v1/ports")
+    def port_status():
+        from .ports import snapshot
+        value=snapshot(db)
+        value["engine"].update(active_port=port,state="ACTIVE",url=f"http://127.0.0.1:{port}/")
+        return value
+    @app.post("/api/v1/ports")
+    def port_update(body:dict):
+        from .ports import set_port
+        try:
+            value=set_port(db,body.get("target"),body.get("mode"),body.get("port"))
+            value["engine"].update(active_port=port,state="ACTIVE",url=f"http://127.0.0.1:{port}/")
+            return value
+        except (ValueError,OSError,KeyError) as exc:raise HTTPException(409,str(exc))
     @app.get("/api/v1/about")
     def about():
         from .about import details

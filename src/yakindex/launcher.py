@@ -66,10 +66,12 @@ def ready(state):
 
 def main():
     p=argparse.ArgumentParser(prog="yakindex-launch");p.add_argument("action",choices=["start","status","stop","open","serve"])
-    p.add_argument("--db",type=Path,default=default_db());p.add_argument("--port",type=int,default=8765);p.add_argument("--no-browser",action="store_true")
+    p.add_argument("--db",type=Path,default=default_db());p.add_argument("--port",type=int);p.add_argument("--no-browser",action="store_true")
     a=p.parse_args()
-    if not 1024<=a.port<=65535:p.error("Port must be 1024..65535")
     db=a.db.resolve();statefile=state_path(db)
+    from .ports import engine_port
+    if a.port is None:a.port=engine_port(db)
+    if not 1024<=a.port<=65535:p.error("Port must be 1024..65535")
     if a.action=="serve":serve(db,a.port);return
     state=read_state(statefile)
     if a.action=="status":

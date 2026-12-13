@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a10 (published prerelease)
+Development version: 0.1.0a11 (candidate)
 Active preview: 0.1.0a10; downloaded from GitHub, native Windows tray and engine active, schema12 integrity OK, both registered roots preserved. Incremental inventory and actual scoped stdio verified; HTTP MCP remains stopped with previous configuration preserved. Dedicated Linux and owner visual acceptance pending.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

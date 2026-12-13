@@ -121,6 +121,10 @@ The first command installs the workflow once; the second reports observed activi
 
 Open **About** in the browser UI or **About / version history** in the Windows tray. See the running product version, actual installation/build timestamps where available, and additions, fixes and changes by release. The same offline information is available via `yakindex about`.
 
+## Connection ports
+
+In Settings ? Connection ports or the Windows tray, set a manual port (1024?65535) or choose a random available port. The chosen value is saved until changed; no automatic randomization on each restart. UI/API changes take effect after engine restart; stop MCP before changing its port. The client token and scope remain intact on port-only changes. Update your tunnel origin if the endpoint changes. Both listeners remain loopback-only. CLI: `python -m yakindex.ports status` or `python -m yakindex.ports set --target mcp --mode random`.
+
 ## Honest boundaries
 
 - Static relationships are not runtime traces. Unresolved or unsupported code stays visible rather than being silently declared understood.

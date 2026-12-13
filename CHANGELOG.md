@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a11 ? preview
+
+- Manual or random available ports in Settings and Windows tray for local UI/API and MCP HTTP.
+- Saved versus running endpoint, conflict checks, persisted selection and MCP token/scope preservation.
+- Engine port applies after restart; stop MCP before changing its port. Existing tunnels must be updated to the new endpoint.
+
 ## 0.1.0a10 — preview
 
 - Incremental SHA-256-based project requirement inventory, source evidence, history and installation manifest.
