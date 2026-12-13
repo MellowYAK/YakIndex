@@ -3,8 +3,8 @@ from .service import Service
 from . import semantics,graph,jobs,ledger,catalog,recovery
 from .workspace import uid
 
-READ={"activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
-WRITE={"analysis_next","analysis_submit","evidence_record","catalog_submit"}
+READ={"inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+WRITE={"inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
     def __init__(self,db,roots,role="read"):
@@ -32,6 +32,12 @@ class Access:
                 project=svc.root(rid)["project_id"];basis=semantics.revision(svc,rid)
                 if op=="project_status":
                     result={**svc.status(rid),"graph":graph.status(svc.conn,rid),"semantic":dict(svc.conn.execute("SELECT semantic_state,count(*) FROM capability WHERE root_id=? GROUP BY semantic_state",(rid,)).fetchall())}
+                elif op in {"inventory_list","inventory_history","installation_manifest","inventory_put"}:
+                    from . import project_inventory as inv
+                    if op=="inventory_list":result=inv.rows(svc,rid,args.get("kind",""),args.get("query",""),args.get("limit",100),args.get("offset",0),args.get("include_removed",False))
+                    elif op=="inventory_history":result=inv.history(svc,rid,args["record_id"],args.get("limit",50))
+                    elif op=="inventory_put":result=inv.put(svc,rid,args["record"],args.get("expected_fingerprint"))
+                    else:result=inv.manifest(svc,rid)
                 elif op=="files_list":
                     offset=max(0,int(args.get("offset",0)));limit=min(200,max(1,int(args.get("limit",50))))
                     query=str(args.get("query") or "").casefold()

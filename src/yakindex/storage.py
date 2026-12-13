@@ -29,6 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
+    if c.execute("PRAGMA user_version").fetchone()[0]==12:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -83,7 +84,12 @@ def connect(db):
             c.execute("CREATE INDEX activity_root ON index_activity(root_id,started_at)")
             c.execute("PRAGMA user_version=11")
             version=11
-        if version!=11:
+        if version==11:
+            from .project_inventory import SCHEMA as INVENTORY_SCHEMA
+            for statement in INVENTORY_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=12")
+            version=12
+        if version!=12:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

@@ -38,6 +38,7 @@ class Service:
             if self.db.is_relative_to(root.resolve()):
                 raise ValueError("State inside root")
             observed=scan(root)
+            hash_stats={"files_hashed":sum(bool(r["sha256"]) for r in observed),"bytes_hashed":sum(r["size"] or 0 for r in observed if r["sha256"])}
             _,commit_id,branch=git_meta(root)
             rev=c.execute("SELECT coalesce(max(revision),0)+1 FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
             at=now()
@@ -51,6 +52,8 @@ class Service:
             candidates={key(old[p]):p for p in missing if valid(old[p])}
             counts=Counter()
             def save(row,prior=None,event="created"):
+                if prior and event=="unchanged":
+                    counts[event]+=1;return
                 aid=prior["id"] if prior else uid()
                 digest=row["sha256"]
                 if prior and row["status"] in {"unreadable","changed_during_read"}:
@@ -68,7 +71,8 @@ class Service:
                 prior=old.get(p)
                 if prior:
                     fields=("kind","origin","size","sha256","file_key","status")
-                    event="unchanged" if all(prior[k]==row[k] for k in fields) else "changed"
+                    comparable={**row,"sha256":prior["sha256"]} if row["status"] in {"unreadable","changed_during_read"} else row
+                    event="unchanged" if all(prior[k]==comparable[k] for k in fields) else "changed"
                     save(row,prior,event)
                 else:
                     k=key(row); candidate=candidates.get(k)
@@ -84,17 +88,19 @@ class Service:
                     save({**prior,"status":"out_of_scope","sha256":None},prior,"scope_hidden" if prior["status"]!="out_of_scope" else "unchanged")
                 else:
                     save({**prior,"status":"deleted"},prior,"deleted")
+            from . import project_inventory
+            dependency_stats=project_inventory.refresh(self,rid,root.resolve(),self.assets(rid),rev)
             prior_gen=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
             prior_graph=graph.status(c,rid)
-            if prior_gen and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
-                c.rollback()
-                return {"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
+            if prior_gen and not dependency_stats["record_changes"] and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
+                c.commit()
+                return {"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             semantics.invalidate(c,rid,rev)
             ledger.invalidate(c,rid)
             c.commit()
-            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"graph":graph_result}
+            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result}
         except BaseException:
             c.rollback()
             raise
