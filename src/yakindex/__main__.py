@@ -63,7 +63,12 @@ def main():
         parser.error("Database must be outside source root")
     if args.command=="watch":
         from .watch import watch
-        try:watch(args.db,args.root_id,args.interval,on_result=lambda r:print(json.dumps(r),flush=True))
+        from .lifecycle import Session
+        import threading
+        try:
+            with Session(args.db,"cli-watcher") as session:
+                stop=threading.Event();session.monitor(stop.set)
+                watch(args.db,args.root_id,args.interval,stop,on_result=lambda r:print(json.dumps(r),flush=True))
         except KeyboardInterrupt:pass
         return
     if args.command=="serve":

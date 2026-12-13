@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.0a12",
+    "status": "preview",
+    "added": [
+      "Database-scoped shutdown registry for managed and standalone API, HTTP MCP, stdio MCP and CLI watchers.",
+      "Verified service process exit and listener closure."
+    ],
+    "fixed": [
+      "Tray Exit waits for services, watcher and admitted indexing work to finish before removing the icon.",
+      "New work blocked during shutdown; partial shutdown remains visibly unconfirmed."
+    ],
+    "changed": [
+      "Shutdown preserves queued job records, database and settings. External tunnels, unrelated processes and separately managed databases are not terminated."
+    ]
+  },
+  {
     "version": "0.1.0a11",
     "status": "preview",
     "added": [

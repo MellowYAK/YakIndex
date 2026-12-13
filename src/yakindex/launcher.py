@@ -38,6 +38,10 @@ def describe(state):
             "url":f"http://127.0.0.1:{state['port']}/","state":"ACTIVE" if identity else "STALE" if orphaned(state) else "UNREACHABLE"}
 
 def serve(db,port):
+    from .lifecycle import Session
+    with Session(db,"managed-api",port) as session:return _serve(db,port,session)
+
+def _serve(db,port,session):
     from .api import create_app
     import uvicorn
     db=db.resolve();db.parent.mkdir(parents=True,exist_ok=True)
@@ -52,10 +56,12 @@ def serve(db,port):
         async def identity():
             return {"instance_id":state["instance_id"],"version":__version__}
         async def shutdown():
-            server.should_exit=True
+            app.state.begin_shutdown();server.should_exit=True
             return {"instance_id":state["instance_id"],"state":"STOPPING"}
         app.router.routes.insert(0,APIRoute("/api/v1/instance",identity,methods=["GET"]))
         app.router.routes.insert(0,APIRoute("/api/v1/shutdown",shutdown,methods=["POST"]))
+        def stop():app.state.begin_shutdown();server.should_exit=True
+        session.monitor(stop)
         server.run()
     finally:
         if read_state(p)==state:p.unlink(missing_ok=True)
@@ -82,19 +88,15 @@ def main():
         if not webbrowser.open(f"http://127.0.0.1:{state['port']}/#token={state['token']}"):raise SystemExit("Browser launch failed")
         print(json.dumps(describe(state)));return
     if a.action=="stop":
-        from .mcp_control import stop as stop_mcp
-        stop_mcp(db)
-        if not state:print(json.dumps({"state":"STOPPED"}));return
-        if not ready(state):raise SystemExit("State exists but owned server is not reachable. No process was killed.")
-        response=request(state,"shutdown","POST")
-        if response.get("instance_id")!=state["instance_id"]:raise SystemExit("Instance mismatch")
-        for _ in range(300):
-            if not statefile.exists():print(json.dumps({"state":"STOPPED"}));return
-            time.sleep(.1)
-        raise SystemExit("Stop requested, but shutdown not yet confirmed")
+        from .lifecycle import shutdown
+        try:print(json.dumps(shutdown(db)))
+        except (ValueError,OSError,KeyError) as exc:raise SystemExit(str(exc))
+        return
     if state:
         if not ready(state):raise SystemExit("Stale or starting run record; inspect it locally. No overwrite.")
     else:
+        from .lifecycle import ensure_open
+        ensure_open(db)
         db.parent.mkdir(parents=True,exist_ok=True)
         logs=db.parent/"logs";logs.mkdir(exist_ok=True)
         instance=secrets.token_hex(16)

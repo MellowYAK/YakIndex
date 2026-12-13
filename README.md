@@ -125,6 +125,10 @@ Open **About** in the browser UI or **About / version history** in the Windows t
 
 In Settings ? Connection ports or the Windows tray, set a manual port (1024?65535) or choose a random available port. The chosen value is saved until changed; no automatic randomization on each restart. UI/API changes take effect after engine restart; stop MCP before changing its port. The client token and scope remain intact on port-only changes. Update your tunnel origin if the endpoint changes. Both listeners remain loopback-only. CLI: `python -m yakindex.ports status` or `python -m yakindex.ports set --target mcp --mode random`.
 
+## Complete local shutdown
+
+**Exit YakIndex** in the Windows tray stops registered YakIndex services for the selected local database, including the UI/API, managed and standalone MCP, stdio sessions and filesystem watchers. It drains admitted work, verifies process exit and checks actual listener closure before hiding the tray icon. Pending queued jobs remain recorded. The same operation is available via `python -m yakindex.launcher stop`. External tunnel processes, browser windows, unrelated listeners and services belonging to separate databases are not terminated. External clients can independently restart their MCP sessions later; older unregistered standalone processes need their own shutdown.
+
 ## Honest boundaries
 
 - Static relationships are not runtime traces. Unresolved or unsupported code stays visible rather than being silently declared understood.

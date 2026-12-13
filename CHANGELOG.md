@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a12 ? preview
+
+- Verified Exit: stop the API, managed and registered standalone MCP/API sessions and filesystem watchers for the selected database.
+- Drain admitted work, verify owned PIDs and actual listener closure, and keep the tray visible if shutdown is unconfirmed.
+- Preserve data, queued job records, port settings and credentials. External applications and tunnels are not terminated.
+
 ## 0.1.0a11 ? preview
 
 - Manual or random available ports in Settings and Windows tray for local UI/API and MCP HTTP.

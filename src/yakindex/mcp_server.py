@@ -120,12 +120,21 @@ class Bearer:
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--db",type=Path,default=default_db());p.add_argument("--root",action="append",required=True);p.add_argument("--role",choices=["read","write","review"],default="read");p.add_argument("--transport",choices=["stdio","streamable-http"],default="stdio");p.add_argument("--port",type=int,default=8766);a=p.parse_args()
-    server=build(Access(a.db,a.root,a.role))
-    if a.transport=="stdio":server.run("stdio")
+    from .lifecycle import Session,DrainingAccess
+    gate=DrainingAccess(Access(a.db,a.root,a.role));server=build(gate)
+    if a.transport=="stdio":
+        with Session(a.db,"stdio") as session:
+            # The SDK's stdin reader may be blocked in an external pipe. Stop
+            # admission and drain DB work, then exit this owned child only.
+            def stop():gate.drain();os._exit(0)
+            session.monitor(stop);server.run("stdio")
     else:
         token=os.environ.get("YAKINDEX_MCP_TOKEN","")
         if len(token)<32:raise SystemExit("Set a random YAKINDEX_MCP_TOKEN (32+ characters)")
         import uvicorn
         app=server.streamable_http_app(host="127.0.0.1",max_sessions=16,max_request_body_size=131072)
-        uvicorn.run(Bearer(app,token,a.port),host="127.0.0.1",port=a.port,log_level="warning")
+        with Session(a.db,"standalone-mcp",a.port) as session:
+            listener=uvicorn.Server(uvicorn.Config(Bearer(app,token,a.port),host="127.0.0.1",port=a.port,log_level="warning"))
+            def stop():gate.drain();listener.should_exit=True
+            session.monitor(stop);listener.run()
 if __name__=="__main__":main()

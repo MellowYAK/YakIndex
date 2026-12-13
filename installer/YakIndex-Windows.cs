@@ -27,7 +27,7 @@ static class Program {
  static bool B(Dictionary<string,object> d,string k){return S(d,k).ToLowerInvariant()=="true";}
  static string Run(string module,string args){
   var p=new Process();p.StartInfo=new ProcessStartInfo(Py,"-m "+module+" "+args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Home};
-  using(p){p.Start();var o=p.StandardOutput.ReadToEndAsync();var e=p.StandardError.ReadToEndAsync();if(!p.WaitForExit(60000))throw new Exception("Command still running; inspect status before retrying.");Task.WaitAll(o,e);if(p.ExitCode!=0)throw new Exception(e.Result.Trim());return o.Result;}
+  using(p){p.Start();var o=p.StandardOutput.ReadToEndAsync();var e=p.StandardError.ReadToEndAsync();if(!p.WaitForExit(args.StartsWith("stop ")||args.StartsWith("shutdown ")?330000:60000))throw new Exception("Command still running; inspect status before retrying.");Task.WaitAll(o,e);if(p.ExitCode!=0)throw new Exception(e.Result.Trim());return o.Result;}
  }
  static string Args(string action){return action+" --db "+Q(Db);}
  static Dictionary<string,object> Engine(string action){return Parse(Run("yakindex.launcher",Args(action)+(Port==""?"":" --port "+Port)+" --no-browser"));}
@@ -57,7 +57,7 @@ static class Program {
    Db=Path.GetFullPath(Db);
    if(args.Contains("--shortcut")||args.Contains("--remove-shortcut")){Shortcut(args.Contains("--remove-shortcut"),desktop);return 0;}
    string key=Key(),mutexName=@"Local\YakIndex.Tray."+key,eventName=@"Local\YakIndex.Tray.Close."+key;
-   if(args.Contains("--close-existing")){try{using(var ev=EventWaitHandle.OpenExisting(eventName))ev.Set();using(var m=Mutex.OpenExisting(mutexName)){if(!m.WaitOne(45000))return 2;m.ReleaseMutex();}}catch(WaitHandleCannotBeOpenedException){}catch(AbandonedMutexException){}return 0;}
+   if(args.Contains("--close-existing")){try{using(var ev=EventWaitHandle.OpenExisting(eventName))ev.Set();using(var m=Mutex.OpenExisting(mutexName)){if(!m.WaitOne(345000))return 2;m.ReleaseMutex();}}catch(WaitHandleCannotBeOpenedException){}catch(AbandonedMutexException){}return 0;}
    if(args.Contains("--check-only")){Engine("status");return 0;}
    bool created;using(var mutex=new Mutex(true,mutexName,out created)){if(!created)return 0;try{using(var close=new EventWaitHandle(false,EventResetMode.AutoReset,eventName)){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Tray(close));}}finally{mutex.ReleaseMutex();}}
    return 0;
@@ -76,12 +76,14 @@ static class Program {
   }
   async void Poll(){if(polling||busy||exiting)return;polling=true;try{
     var result=await Task.Run(()=>new[]{Engine("status"),Mcp("status"),Parse(Run("yakindex.activity","--db "+Q(Db)))});
-    e=result[0];m=result[1];a=result[2];Update();
-    if(first){first=false;if(S(e,"state")=="STOPPED"||S(e,"state")=="STALE")Act(()=>Engine("start"));}
+    if(exiting)return;e=result[0];m=result[1];a=result[2];Update();
+    if(first&&!exiting){first=false;if(S(e,"state")=="STOPPED"||S(e,"state")=="STALE")Act(()=>Engine("start"));}
    }catch(Exception x){Log(x.Message);title.Text="YakIndex - status unavailable";icon.Icon=SystemIcons.Warning;}finally{polling=false;}}
   void Update(){string state=S(e,"state"),v=S(e,"version"),act=S(a,"state"),mc=S(m,"state");title.Text="YakIndex "+v+" - "+state;activity.Text="Index: "+act;ms.Text="MCP HTTP: "+mc+" "+S(m,"role");pulse=!pulse;icon.Icon=act=="RUNNING"||act=="RECENT_UPDATE"?(pulse?SystemIcons.Information:brand):state=="ACTIVE"?brand:SystemIcons.Warning;string tip="YakIndex "+v+" - "+(act=="RUNNING"||act=="RECENT_UPDATE"?"INDEX "+act:state);icon.Text=tip.Substring(0,Math.Min(63,tip.Length));start.Enabled=!busy&&(state=="STOPPED"||state=="STALE");stop.Enabled=!busy&&(state=="ACTIVE"||state=="STALE");open.Enabled=!busy&&state=="ACTIVE";mstart.Enabled=!busy&&(mc=="STOPPED"||mc=="STALE");mstop.Enabled=!busy&&(mc=="ACTIVE"||mc=="STALE");settings.Enabled=!busy&&(mc=="STOPPED"||mc=="STALE");copy.Enabled=config.Enabled=B(m,"configured");exit.Enabled=!busy;}
-  async void Act(Func<Dictionary<string,object>> action){if(busy)return;busy=true;Update();try{await Task.Run(action);}catch(Exception x){Log(x.Message);icon.ShowBalloonTip(4000,"YakIndex","Action failed. See local logs.",ToolTipIcon.Warning);}finally{busy=false;Poll();}}
-  async void ExitRequest(){if(busy||exiting)return;exiting=true;try{await Task.Run(()=>Engine("stop"));ExitThread();}catch(Exception x){exiting=false;Log(x.Message);icon.ShowBalloonTip(4000,"YakIndex","Shutdown not confirmed. See logs.",ToolTipIcon.Warning);}}
+  async void Act(Func<Dictionary<string,object>> action){if(busy||exiting)return;busy=true;Update();try{await Task.Run(action);}catch(Exception x){Log(x.Message);icon.ShowBalloonTip(4000,"YakIndex","Action failed. See local logs.",ToolTipIcon.Warning);}finally{busy=false;Poll();}}
+  async void ExitRequest(){if(busy||exiting)return;exiting=true;first=false;timer.Stop();foreach(ToolStripItem item in menu.Items)item.Enabled=false;title.Text="YakIndex - STOPPING";icon.Text="YakIndex - stopping services";icon.Icon=SystemIcons.Information;
+  try{var result=await Task.Run(()=>Engine("stop"));if(S(result,"state")!="STOPPED")throw new Exception("Shutdown not confirmed");ExitThread();}
+  catch(Exception x){exiting=false;Log(x.Message);foreach(ToolStripItem item in menu.Items)item.Enabled=true;title.Enabled=activity.Enabled=ms.Enabled=false;timer.Start();Poll();icon.ShowBalloonTip(6000,"YakIndex","Shutdown not confirmed. Services may still be active; see logs.",ToolTipIcon.Warning);}}
   void About(){try{var d=Parse(Run("yakindex.about","--db "+Q(Db)));var sb=new StringBuilder("YakIndex "+S(d,"version")+"\r\nEngine: "+S(e,"state")+" "+S(e,"version")+"\r\nInstalled: "+S(d,"installed_at")+"\r\nBuilt: "+S(d,"built_at")+"\r\nSource: "+S(d,"source_commit")+"\r\n\r\nPRODUCT VERSION HISTORY (offline)\r\n");foreach(var r in A(d,"history")){var z=D(r);sb.AppendLine("\r\n"+S(z,"version")+" - "+S(z,"status"));sb.AppendLine("Installed: "+S(z,"installed_at"));foreach(string k in new[]{"added","fixed","changed"})foreach(var n in A(z,k))sb.AppendLine(k.ToUpper()+": "+n);}using(var f=new Form(){Text="About YakIndex",Width=690,Height=540,StartPosition=FormStartPosition.CenterScreen}){f.Controls.Add(new TextBox(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Text=sb.ToString()});f.ShowDialog();}}catch(Exception x){MessageBox.Show(x.Message,"YakIndex");}}
   void Ports(){try{
    var data=Parse(Run("yakindex.ports",Args("status")));

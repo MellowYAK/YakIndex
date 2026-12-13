@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a11 (published prerelease)
+Development version: 0.1.0a12 (candidate)
 Active preview: 0.1.0a11; downloaded from GitHub, native Windows tray and engine active on existing port 8765, schema12 integrity OK, both registered roots preserved. MCP configured on 8766 and stopped; prior config byte-identical. Manual/random ports verified on isolated real listeners and browser. Dedicated Linux and owner visual acceptance pending.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)

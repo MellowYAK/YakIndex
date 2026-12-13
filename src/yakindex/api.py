@@ -15,6 +15,11 @@ def create_app(db,token,port=8765,ui_dir=None):
     if len(token)<32:raise ValueError("A random local API token is required")
     db=Path(db).resolve()
     lock=threading.Lock();job_lock=threading.Lock();workers={};state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None,"phase":"STOPPED"}
+    closing=threading.Event()
+    def begin_shutdown():
+        closing.set()
+        with lock:
+            if state["stop"]:state["phase"]="STOPPING";state["stop"].set()
     def watch_status():
         return {"running":bool(state["thread"] and state["thread"].is_alive()),"root_id":state["root_id"],"error":state["error"],"last_result":state["last_result"],"phase":state["phase"]}
     def stop_watch():
@@ -27,10 +32,13 @@ def create_app(db,token,port=8765,ui_dir=None):
     @asynccontextmanager
     async def lifespan(app):
         yield
-        stop_watch()
+        begin_shutdown();stop_watch()
+        thread=state["thread"]
+        if thread:thread.join()
         with job_lock:active=list(workers.values())
         for worker in active:worker.join()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+    app.state.begin_shutdown=begin_shutdown
     access=Access(db,[],"owner")
     @app.middleware("http")
     async def guard(request:Request,call_next):
@@ -44,6 +52,7 @@ def create_app(db,token,port=8765,ui_dir=None):
             try:
                 if int(request.headers.get("content-length","0"))>131072:return JSONResponse({"error":"Request too large"},413)
             except ValueError:return JSONResponse({"error":"Invalid request size"},400)
+        if closing.is_set() and request.method not in {"GET","HEAD"} and request.url.path!="/api/v1/shutdown":return JSONResponse({"error":"YakIndex is shutting down"},503)
         response=await call_next(request)
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["Referrer-Policy"]="no-referrer"
@@ -90,6 +99,7 @@ def create_app(db,token,port=8765,ui_dir=None):
         svc=Service(db)
         try:
             with job_lock:
+                if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
                 svc.root(rid)
                 job=jobs.status(svc,rid,jid) if jid else jobs.enqueue(svc,rid,request_key)
                 jid=job["id"]
@@ -122,6 +132,7 @@ def create_app(db,token,port=8765,ui_dir=None):
         except ValueError as exc:raise HTTPException(400,str(exc))
         finally:svc.close()
         with lock:
+            if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
             if state["thread"] and state["thread"].is_alive():raise HTTPException(409,"Watcher already running")
             stop=threading.Event();state.update(stop=stop,root_id=rid,error=None,last_result=None,phase="STARTING")
             def worker():
@@ -150,5 +161,9 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("--db",type=Path,default=default_db());p.add_argument("--port",type=int,default=8765);p.add_argument("--ui-dir",type=Path);a=p.parse_args()
     token=os.environ.get("YAKINDEX_API_TOKEN","")
     import uvicorn
-    uvicorn.run(create_app(a.db,token,a.port,a.ui_dir),host="127.0.0.1",port=a.port,log_level="warning")
+    from .lifecycle import Session
+    with Session(a.db,"standalone-api",a.port) as session:
+        app=create_app(a.db,token,a.port,a.ui_dir);server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=a.port,log_level="warning"))
+        def stop():app.state.begin_shutdown();server.should_exit=True
+        session.monitor(stop);server.run()
 if __name__=="__main__":main()
