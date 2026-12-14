@@ -85,7 +85,7 @@ class Access:
                     elif op=="feature_update":result=f.update(svc,rid,fid,args["changes"],args["expected_revision"],actor,self.role in {"review","owner"})
                     elif op=="feature_link":result=f.link(svc,rid,fid,args["kind"],args["target_id"],args["expected_revision"],args.get("requirement_id",""),args.get("sha256",""),args.get("note",""),actor)
                     elif op=="feature_merge":result=f.merge(svc,rid,args["source_id"],args["target_id"],args["source_revision"],args["target_revision"],args["reason"],actor)
-                    elif op in {"feature_list","feature_search"}:result=f.listing(svc,rid,args.get("state"),args.get("query",""),limit,offset)
+                    elif op in {"feature_list","feature_search"}:result=f.listing(svc,rid,args.get("state"),args.get("query",""),limit,offset,args.get("category"))
                     elif op=="feature_get":result=f.get(svc,rid,fid)
                     elif op=="feature_status":result=f.status(svc,rid,fid)
                     elif op=="feature_history":result=f.history(svc,rid,fid,limit,offset)
