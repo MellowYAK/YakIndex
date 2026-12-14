@@ -155,7 +155,7 @@ static class Program {
     approvalDetails.Text=rows.Length==0?"Waiting for a new request. This window updates automatically.":String.Join("\r\n",rows.Select(r=>S(r,"client_name")+" | "+Remaining(r,"expires_at")+" seconds left").ToArray())+"\r\n\r\nPaste the matching browser code to review permissions.";
     if(approvalCode.Text.Trim()!=""&&oauthFresh)approvalStatus.Text="Code not found or expired. Check the browser code.";
    }else{
-    string role=S(oauthData,"role");string rights=role=="write"?"Read and modify selected projects":role=="review"?"Review access to selected projects":"Read selected projects";
+    string role=S(oauthData,"role");string rights=role=="write"?"Read, write index data and refresh selected projects":role=="review"?"Full management: read, write, refresh and review selected projects":"Read selected projects";
     var projects=A(oauthData,"projects");if(projects.Length==0)projects=A(oauthData,"roots");
     approvalDetails.Text="Client (self-reported): "+S(selected,"client_name")+"\r\nCallback: "+S(selected,"redirect_uri")+"\r\nOAuth scope: "+S(selected,"scope")+" | Role: "+role+" ("+rights+")\r\nExpires in: "+Remaining(selected,"expires_at")+" seconds\r\nProjects:\r\n"+String.Join("\r\n",projects.Select(x=>Convert.ToString(x)).ToArray());
    }
