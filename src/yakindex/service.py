@@ -34,6 +34,8 @@ class Service:
         c=self.conn
         c.execute("BEGIN IMMEDIATE")
         try:
+            if c.execute("SELECT 1 FROM restore_event WHERE root_id=? AND state IN ('PENDING','PARTIAL_RECOVERY_REQUIRED')",(rid,)).fetchone():
+                raise ValueError("INDEX_RESTORE_UNRESOLVED")
             root=Path(self.root(rid)["path"])
             if self.db.is_relative_to(root.resolve()):
                 raise ValueError("State inside root")
