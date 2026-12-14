@@ -43,7 +43,9 @@ def build(access):
     @m.tool()
     def yakindex_usage()->dict:
         from .onboarding import instructions
-        return {"instructions":instructions(),"role":access.role,"scope":sorted(access.roots)}
+        from .access import READ,WRITE,REVIEW
+        allowed=READ | (WRITE if access.role in {"write","review","owner"} else set()) | (REVIEW if access.role in {"review","owner"} else set())
+        return {"instructions":instructions(),"role":access.role,"scope":sorted(access.roots),"allowed_operations":sorted(allowed)}
     @m.tool()
     def yakindex_catalog_search(root_id:str,query:str="",category:str="",tag:str="",include_stale:bool=False,limit:int=20)->dict:
         """Search stored semantic descriptions, categories, tags, aliases and structural index locally."""
@@ -73,7 +75,9 @@ def build(access):
     @m.tool()
     def yakindex_capability_get(root_id:str,capability_id:str)->dict:return access.call("capability_get",root_id,capability_id=capability_id)
     @m.tool()
-    def yakindex_index_refresh(root_id:str,defer:bool=False,job_id:str|None=None,request_key:str|None=None)->dict:return access.call("index_refresh",root_id,defer=defer,job_id=job_id,request_key=request_key)
+    def yakindex_index_refresh(root_id:str,defer:bool=False,job_id:str|None=None,request_key:str|None=None)->dict:
+        """Refresh the derived index of a granted project. Requires write or review role; does not modify source files."""
+        return access.call("index_refresh",root_id,defer=defer,job_id=job_id,request_key=request_key)
     @m.tool()
     def yakindex_job_status(root_id:str,job_id:str)->dict:return access.call("job_status",root_id,job_id=job_id)
     @m.tool()

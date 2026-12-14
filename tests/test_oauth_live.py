@@ -14,11 +14,17 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class LiveOAuth(unittest.TestCase):
     def test_managed_listener(self):
+        self._managed_listener("read")
+
+    def test_write_oauth_index_refresh(self):
+        self._managed_listener("write")
+
+    def _managed_listener(self,role):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             root=Path(td)/"project";root.mkdir()
             db=Path(td)/"state"/"index.sqlite3";svc=Service(db)
             rid=svc.register(root)["id"];svc.close()
-            port=ports.free_port();ctl.configure(db,[rid],"read",port)
+            port=ports.free_port();ctl.configure(db,[rid],role,port)
             config=ctl.load(ctl.paths(db)[0]);base=f"http://127.0.0.1:{port}"
             opener=urllib.request.build_opener(NoRedirect())
             def request(path,body=None,form=False,token=None,session=None):
@@ -92,7 +98,18 @@ class LiveOAuth(unittest.TestCase):
                                 self.assertIn("yakindex_usage",{t.name for t in (await session.list_tools()).tools})
                                 result=await session.call_tool("yakindex_usage",{})
                                 data=result.structured_content or json.loads(result.content[0].text)
-                                self.assertEqual(data["role"],"read");self.assertEqual(data["scope"],[rid])
+                                self.assertEqual(data["role"],role);self.assertEqual(data["scope"],[rid])
+                                self.assertEqual("index_refresh" in data["allowed_operations"],role=="write")
+                                (root/"fixture.txt").write_text("unchanged source")
+                                refresh=await session.call_tool("yakindex_index_refresh",{"root_id":rid})
+                                result=refresh.structured_content or json.loads(refresh.content[0].text)
+                                self.assertEqual(result["status"],"ok" if role=="write" else "error",result)
+                                if role=="write":
+                                    self.assertEqual(result["data"]["state"],"COMPLETE")
+                                    self.assertEqual((root/"fixture.txt").read_text(),"unchanged source")
+                                else:self.assertIn("required=write",result["errors"][0])
+                                outside=await session.call_tool("yakindex_index_refresh",{"root_id":"outside-granted-root"})
+                                self.assertEqual((outside.structured_content or json.loads(outside.content[0].text))["status"],"error")
                                 blocked=await session.call_tool("yakindex_checkpoint_create",{"root_id":rid,"label":"blocked"})
                                 data=blocked.structured_content or json.loads(blocked.content[0].text)
                                 self.assertEqual(data["status"],"error")

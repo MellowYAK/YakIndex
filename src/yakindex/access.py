@@ -4,8 +4,8 @@ from . import semantics,graph,jobs,ledger,catalog,recovery
 from .workspace import uid
 
 READ={"inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
-WRITE={"inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
-REVIEW={"analysis_review","index_refresh","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
+WRITE={"index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
+REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -23,7 +23,8 @@ class Access:
         req=uid()
         try:
             if op not in READ and not (op in WRITE and self.role in {"write","review","owner"}) and not (op in REVIEW and self.role in {"review","owner"}):
-                raise ValueError("Operation outside granted role")
+                required="review" if op in REVIEW else "write" if op in WRITE else "unsupported"
+                raise ValueError(f"Operation outside granted role: {op}; current={self.role}; required={required}")
             if op=="projects_list":
                 result=[r for r in svc.roots() if r["id"] in self.roots or self.role=="owner"]
                 basis=None;project=None

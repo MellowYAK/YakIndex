@@ -2,6 +2,11 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a15 ? preview
+
+- Allow index refresh for write-role clients within existing root scope. Read-only and review-only boundaries remain intact.
+- Report current and required role on denied operations and expose allowed operations in MCP usage.
+
 ## 0.1.0a14 — candidate
 
 - Modeless native OAuth approval with live asynchronous refresh, expiry countdown, project permissions and explicit Approve/Deny confirmation.

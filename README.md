@@ -90,7 +90,7 @@ yakindex agent-config --root ROOT_ID --role read
 yakindex agent-instructions
 ```
 
-Import the generated stdio configuration into a compatible local MCP client. Start with read-only access; grant write or review only as needed. Put the [universal workflow](integration/AGENT_INSTRUCTIONS.md) into your project's `AGENTS.md` or agent instructions.
+Import the generated stdio configuration into a compatible local MCP client. Choose a persistent cumulative role: read-only, read + write (including index refresh), or full management (review, including read + write). No role switching is needed within the granted permissions. Restore still requires explicit confirmation. Put the [universal workflow](integration/AGENT_INSTRUCTIONS.md) into your project's `AGENTS.md` or agent instructions.
 
 The workflow: search before editing, refresh after edits, review changed source hashes, update functional mapping and catalog annotations, then record version and verification evidence. A watcher is not an AI and does not automatically understand new functionality.
 

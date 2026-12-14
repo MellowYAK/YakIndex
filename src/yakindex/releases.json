@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a15",
+    "status": "preview",
+    "fixed": [
+      "Index refresh is available to write-role clients within granted roots.",
+      "Permission errors identify current and required role."
+    ],
+    "added": [
+      "MCP usage exposes allowed operations."
+    ],
+    "changed": [
+      "Read-only remains read-only; review, checkpoint and restore gates remain unchanged."
+    ]
+  },
+  {
     "version": "0.1.0a14",
     "status": "candidate",
     "added": [

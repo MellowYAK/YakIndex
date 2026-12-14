@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a14 (verified and deployed Windows preview)
+Development version: 0.1.0a15 (index refresh permission correction)
 Active installed preview: 0.1.0a14, exact source d0aaed0e923177a431188ea2e9f5f9b510dafe08, engine 8888 and MCP 2000 active. Native approval fixture and actual browser callback passed. No external client acceptance claimed.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
