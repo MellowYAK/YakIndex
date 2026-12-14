@@ -1,7 +1,7 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a14 (OAuth approval candidate; verification pending)
-Active installed preview: 0.1.0a13, previously verified on Windows with engine 8888 and MCP 2000. No external client acceptance claimed.
+Development version: 0.1.0a14 (verified and deployed Windows preview)
+Active installed preview: 0.1.0a14, exact source d0aaed0e923177a431188ea2e9f5f9b510dafe08, engine 8888 and MCP 2000 active. Native approval fixture and actual browser callback passed. No external client acceptance claimed.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
