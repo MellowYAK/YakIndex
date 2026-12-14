@@ -1,0 +1,19 @@
+import {useEffect,useState} from "react";
+import {call,type Data} from "./api";
+import type {ScreenProps} from "./main";
+import {Json} from "./structural";
+export function WorkCenter({rid,t,run}:ScreenProps){
+ const [audit,setAudit]=useState<Data>(null),[jobs,setJobs]=useState<Data>(null),[selected,setSelected]=useState<Data>(null),[batch,setBatch]=useState<Data>(null),[reason,setReason]=useState(""),[report,setReport]=useState<Data>(null);
+ async function load(offset=0){if(!rid)return;const a=await run(()=>call("work_audit",rid));if(a)setAudit(a);const j=await run(()=>call("job_list",rid,{limit:50,offset}));if(j)setJobs(j)}
+ useEffect(()=>{void load()},[rid]);
+ async function prepare(){const r=await run(()=>call("work_prepare",rid,{defer:true}));if(r){setReport(r);await load()}}
+ async function resume(){const r=await run(()=>call("analysis_next",rid,{max_files:8}));if(r){setBatch(r);await load()}}
+ async function close(){if(!batch?.batch_id||!reason.trim())return;const r=await run(()=>call("analysis_batch_close",rid,{batch_id:batch.batch_id,reason}));if(r){setBatch(null);setReason("");await load()}}
+ async function job(id:string){const r=await run(()=>call("job_status",rid,{job_id:id}));if(r)setSelected(r)}
+ async function cancel(){if(!selected?.cancellable)return;const r=await run(()=>call("job_cancel",rid,{job_id:selected.id}));if(r){setSelected(r);await load()}}
+ async function handoff(){const r=await run(()=>call("work_audit",rid,{limit:8}));if(!r)return;const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="YakIndex-handoff-"+rid+".json";a.click();URL.revokeObjectURL(url)}
+ const s=audit?.semantic;
+ return <><section className="panel"><h2>{t("workCenter")}</h2><p>{t("workCenterHint")}</p><div className="actions"><button onClick={()=>void load()}>{t("reload")}</button><button onClick={()=>void prepare()}>{t("workPrepare")}</button><button onClick={()=>void handoff()}>{t("workHandoff")}</button></div>{s&&<div className="metrics">{[["workCatalogCoverage",s.catalog_confirmed_current,s.catalog_total],["workFunctionalLinks",s.linked_confirmed_current,s.source_total],["workReviewed",s.coverage_reviewed,s.source_total],["workOpenBatches",s.open_batches,null],["workStale",s.stale_capabilities,null]].map(([k,v,total])=><div key={k}><small>{t(k as any)}</small><strong>{v??0}{total!=null?" / "+total:""}</strong></div>)}</div>}{audit&&<><h3>{t("workNextAction")}</h3><Json value={audit.next_action}/><details><summary>{t("details")}</summary><Json value={audit}/></details></>}{report&&<Json value={report}/>}</section>
+ <section className="panel"><h2>{t("workOpenBatches")}</h2>{audit?.next?.open_batches?.map((b:Data)=><button className="cap-row" key={b.id} onClick={()=>setBatch({...b,batch_id:b.id})}><strong>{b.id}</strong><small>{b.state} · {b.assets?.length}</small></button>)}<button onClick={()=>void resume()}>{t("workResumeBatch")}</button>{batch&&<><Json value={batch}/>{batch.state==="PENDING"&&<div className="form-grid"><label>{t("workCloseReason")}<input value={reason} onChange={e=>setReason(e.target.value)}/></label><button disabled={!reason.trim()} onClick={()=>void close()}>{t("workCloseBatch")}</button></div>}</>}</section>
+ <section className="panel"><h2>{t("workJobs")}</h2>{jobs?.items?.map((j:Data)=><button className="cap-row" key={j.id} onClick={()=>void job(j.id)}><strong>{j.state} · {j.id}</strong><small>{t("workQueueTime")}: {j.queue_wait_ms??"—"} ms · {t("workExecutionTime")}: {j.execution_ms??"—"} ms</small></button>)}<button disabled={jobs?.next_cursor==null} onClick={()=>void load(jobs.next_cursor)}>{t("workMore")}</button>{selected&&<><Json value={selected}/><button onClick={()=>void job(selected.id)}>{t("reload")}</button>{selected.cancellable&&<button onClick={()=>void cancel()}>{t("workCancelJob")}</button>}</>}</section></>
+}
