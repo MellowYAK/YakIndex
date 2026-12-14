@@ -32,7 +32,8 @@ def plan(s,rid,limit=8):
         a["symbols"]=[r[0] for r in c.execute("SELECT label FROM graph_node WHERE root_id=? AND asset_id=? ORDER BY label LIMIT 12",(rid,a["asset_id"]))]
         a["capabilities"]=[r[0] for r in c.execute("SELECT cap.name FROM capability_asset l JOIN capability cap ON cap.id=l.capability_id WHERE cap.root_id=? AND l.asset_id=? AND l.sha256=? AND cap.semantic_state='CONFIRMED' ORDER BY cap.name LIMIT 12",(rid,a["asset_id"],a["sha256"]))]
     proposed=c.execute("SELECT count(*) FROM asset_annotation x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? AND x.state='PROPOSED' AND a.status='present' AND a.sha256=x.sha256",(rid,)).fetchone()[0]
-    return {"basis_revision":revision(s,rid),"pending_count":count,"pending_proposals":proposed,"items":rows,"instruction":"Read only needed source ranges or use observed metadata for non-text assets. Submit a short summary, category, tags and aliases; include limitations. No runtime proof."}
+    from .functional_intelligence import report
+    return {"coverage":report(s,rid,limit),"basis_revision":revision(s,rid),"pending_count":count,"pending_proposals":proposed,"items":rows,"instruction":"Read only needed source ranges or use observed metadata for non-text assets. Submit a short summary, category, tags and aliases; include limitations. No runtime proof."}
 def submit(s,rid,basis,items,actor):
     if not isinstance(items,list) or not 1<=len(items)<=8:raise ValueError("Submit 1..8 annotations")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
@@ -84,7 +85,8 @@ def detail(s,rid,aid,limit=20):
     rows=[]
     for r in s.conn.execute("SELECT * FROM asset_annotation WHERE root_id=? AND asset_id=? ORDER BY rowid DESC LIMIT ?",(rid,aid,min(50,max(1,int(limit))))):
         x=row_json(r);x["freshness"]="CURRENT" if a["status"]=="present" and a["sha256"]==r["sha256"] else "STALE";rows.append(x)
-    return {"asset":dict(a),"annotations":rows}
+    from .functional_intelligence import asset_context
+    return {"asset":dict(a),"annotations":rows,"functional_context":asset_context(s,rid,aid,limit)}
 def pending(s,rid,limit=20):
     rows=[]
     for r in s.conn.execute("SELECT x.*,a.path,a.sha256 AS current_hash,a.status AS asset_status FROM asset_annotation x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? AND x.state='PROPOSED' ORDER BY x.rowid DESC LIMIT ?",(rid,min(50,max(1,int(limit))))):
