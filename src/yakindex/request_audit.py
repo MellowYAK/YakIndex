@@ -10,6 +10,7 @@ def code_for(result):
     if result.get("status")=="ok":return "OK"
     errors=result.get("errors") or []
     message=str(errors[0]) if errors else ""
+    if "BATCH_NOT_PENDING" in message:return "BATCH_NOT_PENDING"
     if "outside scope" in message.lower() or "outside granted scope" in message.lower():return "SCOPE_DENIED"
     if "outside granted role" in message.lower() or "OWNER_LOCAL_OPERATION_REQUIRED" in message:return "ROLE_DENIED"
     if "stale" in message.lower():return "STALE_BASIS"
