@@ -5,7 +5,8 @@
     "added": [
       "Direct managed HTTP MCP OAuth discovery, dynamic registration, PKCE and local owner approval.",
       "Public HTTPS origin and OAuth connection revocation in native tray.",
-      "Explicit trusted local read-only MCP compatibility mode; disabled by default."
+      "Explicit trusted local read-only MCP compatibility mode; disabled by default.",
+      "Independent SDK HTTP transport profiles, bearer-only and API-key modes, OAuth public/confidential registration and public Client ID Metadata Documents."
     ],
     "fixed": [
       "Missing authentication returns HTTP 401 with resource metadata instead of opaque 403."

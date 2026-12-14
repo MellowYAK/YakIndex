@@ -124,7 +124,7 @@ def set_transport(db,value):
     c['transport_profile']=value;private_write(cp,c);return status(db)
 
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode','transport-profile','credential-copy']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read','bearer-only','api-key'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');p.add_argument('--profile',choices=PROFILES,default='streamable');a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode','transport-profile','credential-copy','oauth-register-client']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read','bearer-only','api-key'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');p.add_argument('--profile',choices=PROFILES,default='streamable');p.add_argument('--client-name',default='MCP client');p.add_argument('--redirect-uri',action='append',default=[]);p.add_argument('--client-auth',choices=['none','client_secret_basic','client_secret_post'],default='none');a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
         if a.action=='transport-profile':
@@ -146,7 +146,10 @@ def main():
                 private_write(cp,c);result=status(db)
             else:
                 store=Store(db,c)
-                if a.action=='oauth-pending':
+                if a.action=='oauth-register-client':
+                    if c.get('auth_mode','secure')!='secure':raise ValueError('Enable OAuth first')
+                    result=store.register({'client_name':a.client_name,'redirect_uris':a.redirect_uri,'token_endpoint_auth_method':a.client_auth})
+                elif a.action=='oauth-pending':
                     result={'pending':[{k:d[k] for k in ('client_name','redirect_uri','pairing')} for d in store.pending()],'role':c['role'],'roots':c['roots']}
                 elif a.action=='oauth-revoke-all':store.revoke_all();result={'state':'REVOKED'}
                 else:store.decide(a.code,a.action=='oauth-approve');result={'state':'APPROVED' if a.action=='oauth-approve' else 'DENIED'}

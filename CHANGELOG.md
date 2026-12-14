@@ -9,6 +9,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 - Configure public HTTPS origin, approve and revoke connections from the native tray.
 - Preserve existing root/role scope and static bearer compatibility.
 - Optional trusted local read-only MCP access, requiring explicit owner confirmation and no public origin.
+- Independent HTTP transport profiles, legacy SSE, bearer-only and API-key modes, public/confidential client registration and public Client ID Metadata Documents.
 
 ## 0.1.0a12 ? preview
 

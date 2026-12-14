@@ -3,10 +3,10 @@
 Public clients use authorization code + S256 PKCE. No remote approval endpoint.
 The configured HTTPS origin is trusted explicitly, never inferred from headers.
 """
-import base64, contextlib, hashlib, html, json, re, secrets, sqlite3, time
+import asyncio, base64, contextlib, hashlib, html, json, re, secrets, sqlite3, time
 from pathlib import Path
 from .mcp_profiles import endpoint,is_protocol_path
-from urllib.parse import urlsplit, urlencode, parse_qs, urlunsplit
+from urllib.parse import urlsplit, urlencode, parse_qs, urlunsplit, unquote_plus
 
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def pkce(s): return base64.urlsafe_b64encode(hashlib.sha256(s.encode()).digest()).decode().rstrip("=")
@@ -25,6 +25,23 @@ def redirect_ok(value):
         return bool(p.hostname and not p.username and not p.password and not p.fragment and
                     (p.scheme=="https" or (p.scheme=="http" and p.hostname in {"127.0.0.1","localhost","::1"})))
     except ValueError: return False
+METHODS=("none","client_secret_basic","client_secret_post")
+def client_record(d,cid=None):
+    if not isinstance(d,dict):raise ValueError("Invalid client")
+    uris=d.get("redirect_uris",[])
+    if not isinstance(uris,list) or not 1<=len(uris)<=8 or not all(redirect_ok(u) and u.isascii() for u in uris):
+        raise ValueError("Invalid redirect URI")
+    method=d.get("token_endpoint_auth_method","none")
+    if method not in METHODS or not isinstance(d.get("client_name",""),str):raise ValueError("Invalid client metadata")
+    grants=d.get("grant_types",["authorization_code"])
+    if not isinstance(grants,list) or "authorization_code" not in grants or any(x not in ("authorization_code","refresh_token") for x in grants) or d.get("response_types",["code"])!=["code"]:
+        raise ValueError("Invalid grant or response type")
+    client={"client_id":cid or random(),"client_name":d.get("client_name","Unnamed MCP client")[:120],"redirect_uris":uris,"token_endpoint_auth_method":method,"grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
+    response=dict(client)
+    if method!="none":
+        secret=random();client["secret_hash"]=digest(secret);response["client_secret"]=secret;response["client_secret_expires_at"]=0
+    return client,response
+
 def binding(config):
     return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin","trusted_local","transport_profile","auth_mode")},sort_keys=True))
 def store_path(db): return Path(db).with_name(Path(db).name+".oauth.sqlite3")
@@ -71,6 +88,10 @@ class Store:
                     d["decision"]="approve" if approve else "deny"
                     self.put(c,"pending",key,d,120);return
             raise ValueError("Unknown or expired pairing code")
+    def register(self,metadata,ttl=90*86400):
+        client,response=client_record(metadata)
+        with self.tx() as c:self.put(c,"client",client["client_id"],client,ttl)
+        return response
     def revoke_all(self):
         with self.tx() as c:c.execute("DELETE FROM oauth")
     def valid(self,token):
@@ -84,6 +105,8 @@ class OAuth:
         self.issuer=origin(config.get("public_origin","")) or self.local
         self.resource=self.issuer+endpoint(config)
         self.mode=config.get("auth_mode","secure")
+        if self.mode not in {"secure","bearer-only","api-key"}:raise ValueError("Unknown authentication mode")
+        self.metadata_slots=asyncio.Semaphore(4)
         self.metadata=self.issuer+"/.well-known/oauth-protected-resource"+endpoint(config)
         self.hosts={f"127.0.0.1:{self.port}",f"localhost:{self.port}",urlsplit(self.issuer).netloc}
         self.origins={self.local,f"http://localhost:{self.port}",self.issuer}
@@ -110,6 +133,7 @@ class OAuth:
             if any(len(v)!=1 for v in p.values()):raise ValueError("Duplicate parameter")
             return {k:v[0] for k,v in p.items()}
         def callback(d,params):
+            params["iss"]=self.issuer
             if d.get("state") is not None:params["state"]=d["state"]
             p=urlsplit(d["redirect_uri"]);query=p.query+("&" if p.query else "")+urlencode(params)
             return urlunsplit((p.scheme,p.netloc,p.path,query,""))
@@ -119,22 +143,11 @@ class OAuth:
         if path in {"/.well-known/oauth-protected-resource","/.well-known/oauth-protected-resource"+endpoint(self.config)} and method=="GET":
             return await reply(200,{"resource":self.resource,"authorization_servers":[self.issuer],"bearer_methods_supported":["header"],"scopes_supported":["mcp"]})
         if path=="/.well-known/oauth-authorization-server" and method=="GET":
-            return await reply(200,{"issuer":self.issuer,"authorization_endpoint":self.issuer+"/authorize","token_endpoint":self.issuer+"/token","registration_endpoint":self.issuer+"/register","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"],"scopes_supported":["mcp"]})
+            return await reply(200,{"issuer":self.issuer,"authorization_endpoint":self.issuer+"/authorize","token_endpoint":self.issuer+"/token","registration_endpoint":self.issuer+"/register","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":list(METHODS),"client_id_metadata_document_supported":True,"authorization_response_iss_parameter_supported":True,"code_challenge_methods_supported":["S256"],"scopes_supported":["mcp"]})
         if path=="/.well-known/openid-configuration":return await error("not_found",404)
         try:
             if path=="/register" and method=="POST":
-                d=json.loads(await body())
-                if not isinstance(d,dict):raise ValueError("Invalid client")
-                uris=d.get("redirect_uris",[])
-                if not isinstance(uris,list) or not 1<=len(uris)<=8 or not all(redirect_ok(u) and u.isascii() for u in uris):
-                    return await error("invalid_redirect_uri")
-                if d.get("token_endpoint_auth_method","none")!="none":return await error("invalid_client_metadata")
-                if not isinstance(d.get("client_name",""),str):raise ValueError("Invalid name")
-                if any(x not in ["authorization_code","refresh_token"] for x in d.get("grant_types",["authorization_code"])) or d.get("response_types",["code"])!=["code"]:
-                    return await error("invalid_client_metadata")
-                cid=random();client={"client_id":cid,"client_name":d.get("client_name","Unnamed MCP client")[:120],"redirect_uris":uris,"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
-                with self.store.tx() as c:self.store.put(c,"client",cid,client,90*86400)
-                return await reply(201,client)
+                return await reply(201,self.store.register(json.loads(await body())))
             if path=="/authorize" and method=="GET":
                 q=fields(scope.get("query_string",b"").decode())
                 if "request" in q:
@@ -153,8 +166,21 @@ class OAuth:
                     if url:return await move(url)
                     page='<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>YakIndex approval</title></head><body><h1>Approve YakIndex connection</h1><p>Client: '+html.escape(d["client_name"])+'</p><p>Open the YakIndex tray on the host computer, choose Approve MCP connection, and enter this code:</p><h2>'+html.escape(d["pairing"])+'</h2><p>Keep this page open. Access is granted only after local approval.</p></body></html>'
                     return await reply(200,page,[(b"content-security-policy",b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")],"text/html; charset=utf-8")
+                cid=q.get("client_id","")
+                if cid.startswith("https://"):
+                    with self.store.tx() as c:cached=self.store.get(c,"client",cid)
+                    if not cached or cached.get("metadata_until",0)<=time.time():
+                        from .client_metadata import fetch
+                        if self.metadata_slots.locked():return await error("temporarily_unavailable",503)
+                        try:
+                            async with self.metadata_slots:
+                                metadata=await asyncio.to_thread(fetch,cid)
+                            if metadata.get("token_endpoint_auth_method","none")!="none":return await error("invalid_client")
+                            client,_=client_record(metadata,cid);client["metadata_until"]=int(time.time())+3600
+                            with self.store.tx() as c:self.store.put(c,"client",cid,client,90*86400)
+                        except (OSError,ValueError,TypeError,KeyError):return await error("invalid_client")
                 with self.store.tx() as c:
-                    client=self.store.get(c,"client",q.get("client_id",""))
+                    client=self.store.get(c,"client",cid)
                     if not client or q.get("redirect_uri") not in client["redirect_uris"]:return await error("invalid_client_or_redirect")
                     if q.get("response_type")!="code" or q.get("code_challenge_method")!="S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43}",q.get("code_challenge","")) or q.get("scope","mcp")!="mcp" or q.get("resource",self.resource)!=self.resource:
                         return await error("invalid_request")
@@ -164,8 +190,17 @@ class OAuth:
             if path=="/token" and method=="POST":
                 if not h.get(b"content-type",b"").startswith(b"application/x-www-form-urlencoded"):return await error("invalid_request")
                 q=fields((await body()).decode());grant=q.get("grant_type");cid=q.get("client_id","")
+                auth=h.get(b"authorization",b"");secret=q.get("client_secret","")
+                method="client_secret_post" if "client_secret" in q else "none"
+                if auth:
+                    if not auth.startswith(b"Basic ") or "client_secret" in q:return await error("invalid_client",401)
+                    raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
+                    name,sep,value=raw.partition(":")
+                    if not sep or (cid and cid!=unquote_plus(name)):return await error("invalid_client",401)
+                    cid=unquote_plus(name);secret=unquote_plus(value);method="client_secret_basic"
                 with self.store.tx() as c:
-                    if not self.store.get(c,"client",cid):return await error("invalid_client")
+                    client=self.store.get(c,"client",cid)
+                    if not client or client["token_endpoint_auth_method"]!=method or (method!="none" and not secrets.compare_digest(digest(secret),client.get("secret_hash",""))):return await error("invalid_client",401)
                     if q.get("resource",self.resource)!=self.resource or q.get("scope","mcp")!="mcp":return await error("invalid_target")
                     if grant=="authorization_code":
                         key=digest(q.get("code",""));d=self.store.get(c,"code",key);v=q.get("code_verifier","")
@@ -187,13 +222,13 @@ class OAuth:
         supplied=auth[7:].decode("ascii") if auth.startswith(b"Bearer ") and auth.isascii() else ""
         # Explicit owner opt-in only. A local reverse proxy can forward this access;
         # it must authenticate its own clients. Never enable on a public origin.
-        local_trust=self.trusted_local and not auth and h.get(b"host",b"") in {f"127.0.0.1:{self.port}".encode(),f"localhost:{self.port}".encode()} and (scope.get("client") or ("",0))[0] in {"127.0.0.1","::1"} and not any(k in h for k in (b"forwarded",b"x-forwarded-for",b"x-forwarded-host",b"x-forwarded-proto"))
+        local_trust=self.trusted_local and not auth and b"x-api-key" not in h and h.get(b"host",b"") in {f"127.0.0.1:{self.port}".encode(),f"localhost:{self.port}".encode()} and (scope.get("client") or ("",0))[0] in {"127.0.0.1","::1"} and not any(k in h for k in (b"forwarded",b"x-forwarded-for",b"x-forwarded-host",b"x-forwarded-proto"))
         api_key=h.get(b"x-api-key",b"")
         key_ok=self.mode=="api-key" and not auth and secrets.compare_digest(api_key,self.config["token"].encode())
         if not (local_trust or key_ok or secrets.compare_digest(supplied,self.config["token"]) or (self.mode=="secure" and self.store.valid(supplied))):
             challenge='Bearer resource_metadata="'+self.metadata+'", scope="mcp"' if self.mode=='secure' else 'Bearer'
-            if auth:challenge+=', error="invalid_token"'
-            return await reply(401,{"error":"invalid_token" if auth else "authorization_required"},[(b"www-authenticate",challenge.encode())])
+            if auth or api_key:challenge+=', error="invalid_token"'
+            return await reply(401,{"error":"invalid_token" if auth or api_key else "authorization_required"},[(b"www-authenticate",challenge.encode())])
         # The SDK sees only the already validated local authority. Do not pass
         # OAuth credentials or untrusted forwarded headers into the tool server.
         scope=dict(scope)

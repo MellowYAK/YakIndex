@@ -15,10 +15,11 @@ class OAuthTest(unittest.TestCase):
             await send({"type":"http.response.body","body":b"tool result"})
         self.app=OAuth(downstream,self.db,self.config)
     def tearDown(self):self.tmp.cleanup()
-    def request(self,path,method="GET",data=None,token=None,host="mcp.example.test",origin_header=None,form=False,peer="127.0.0.1",forwarded=False):
+    def request(self,path,method="GET",data=None,token=None,host="mcp.example.test",origin_header=None,form=False,peer="127.0.0.1",forwarded=False,basic=None):
         url=urlsplit(path);headers=[(b"host",host.encode())]
         if forwarded:headers.append((b"x-forwarded-for",b"203.0.113.1"))
         if origin_header:headers.append((b"origin",origin_header.encode()))
+        if basic:headers.append((b"authorization",("Basic "+basic).encode()))
         if token:headers.append((b"authorization",("Bearer "+token).encode()))
         raw=b""
         if data is not None:
@@ -80,7 +81,7 @@ class OAuthTest(unittest.TestCase):
         pending=h[b"location"].decode()
         self.app.store.decide(self.app.store.pending()[0]["pairing"],False)
         status,h,_=self.request(pending);self.assertEqual(status,303)
-        self.assertEqual(parse_qs(urlsplit(h[b"location"].decode()).query),{"error":["access_denied"],"state":["denial"]})
+        self.assertEqual(parse_qs(urlsplit(h[b"location"].decode()).query),{"error":["access_denied"],"state":["denial"],"iss":[self.app.issuer]})
 
     def test_trusted_local_is_explicit_and_read_only(self):
         self.config={**self.config,"public_origin":"","trusted_local":True}
@@ -94,3 +95,38 @@ class OAuthTest(unittest.TestCase):
         self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],401)
         self.app=OAuth(self.app.app,self.db,{**self.config,"public_origin":"https://mcp.example.test"})
         self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],401)
+
+    def test_registration_methods_and_metadata_document(self):
+        from unittest.mock import patch
+        from yakindex.client_metadata import target,public_addresses
+        for invalid in ["http://example.test/a","https://user@example.test/a","https://example.test:444/a","https://example.test","https://example.test/a#b"]:
+            with self.assertRaises(ValueError):target(invalid)
+        with patch("socket.getaddrinfo",return_value=[(2,1,6,"",("127.0.0.1",443))]):
+            with self.assertRaises(ValueError):public_addresses("example.test")
+        redirect="https://client.example.test/callback"
+        for method in ("client_secret_post","client_secret_basic"):
+            with self.subTest(method=method):
+                status,_,body=self.request("/register","POST",{"redirect_uris":[redirect],"token_endpoint_auth_method":method})
+                self.assertEqual(status,201);client=json.loads(body)
+                with self.app.store.tx() as c:
+                    saved=self.app.store.get(c,"client",client["client_id"])
+                    self.assertNotIn("client_secret",saved);self.assertIn("secret_hash",saved)
+                q={"client_id":client["client_id"],"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce("a"*64)}
+                _,h,_=self.request("/authorize?"+urlencode(q));pending=h[b"location"].decode()
+                self.app.store.decide(self.app.store.pending()[0]["pairing"],True)
+                _,h,_=self.request(pending);code=parse_qs(urlsplit(h[b"location"].decode()).query)["code"][0]
+                grant={"grant_type":"authorization_code","client_id":client["client_id"],"redirect_uri":redirect,"code":code,"code_verifier":"a"*64}
+                self.assertEqual(self.request("/token","POST",grant,form=True)[0],401)
+                if method=="client_secret_post":
+                    status,_,_=self.request("/token","POST",{**grant,"client_secret":client["client_secret"]},form=True)
+                else:
+                    import base64
+                    status,_,_=self.request("/token","POST",grant,form=True,basic=base64.b64encode((client["client_id"]+":"+client["client_secret"]).encode()).decode())
+                self.assertEqual(status,200)
+        cid="https://client.example.test/metadata.json"
+        metadata={"client_id":cid,"client_name":"Metadata client","redirect_uris":[redirect]}
+        q={"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce("a"*64)}
+        with patch("yakindex.client_metadata.fetch",return_value=metadata) as fetch:
+            status,_,_=self.request("/authorize?"+urlencode(q));self.assertEqual(status,303);fetch.assert_called_once_with(cid)
+            self.assertEqual(self.request("/authorize?"+urlencode({**q,"redirect_uri":"https://evil.test"}))[0],400)
+            fetch.assert_called_once_with(cid)
