@@ -34,11 +34,11 @@ def similarity(a,b):
 def candidates(c,rid,query,limit=10):
     q=normalize(query);found=[]
     if not q:return []
-    for r in c.execute("SELECT id,number,title,original,state,priority FROM future_feature WHERE root_id=? ORDER BY number",(rid,)):
+    for r in c.execute("SELECT id,number,title,original,spec,purpose,execution_prompt,decision,state,priority FROM future_feature WHERE root_id=? ORDER BY number",(rid,)):
         d=dict(r)
-        score=max(similarity(query,d["title"]),similarity(query,d["original"]))
-        if q in normalize(d["title"]) or q in normalize(d["original"]):score=max(score,.9)
-        if score>0:found.append({**d,"score":round(score,3)})
+        score=max(similarity(query,d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision"))
+        if any(q in normalize(d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision")):score=max(score,.9)
+        if score>0:found.append({k:d[k] for k in ("id","number","title","original","state","priority")}|{"score":round(score,3)})
     return sorted(found,key=lambda x:(-x["score"],x["number"]))[:limit]
 def create(s,rid,original,title=None,source="USER",source_ref="",priority="UNSPECIFIED",allow_duplicate=False,actor="external-client"):
     s.root(rid);original=text(original,True);title=text(title if title is not None else original.splitlines()[0][:240],True,240)
@@ -70,8 +70,16 @@ def _version(s,rid,vid):
     return ledger._version(s,rid,vid)
 def status(s,rid,fid):
     f=row(s.conn,rid,fid);links=[];done=set();verified=set();stale=False
-    for l in s.conn.execute("SELECT * FROM future_feature_link WHERE feature_id=? ORDER BY rowid",(fid,)):
-        d=dict(l);kind=d["kind"];target=d["target_id"];current=False;axes=None
+    raw=[dict(l) for l in s.conn.execute("SELECT * FROM future_feature_link WHERE feature_id=? ORDER BY rowid",(fid,))]
+    def key(d):
+        target=d["target_id"]
+        if d["kind"]=="VERSION":target=_version(s,rid,target)["capability_id"]
+        return (d["kind"],target,d["requirement_id"])
+    latest={key(d):d["id"] for d in raw}
+    for d in raw:
+        kind=d["kind"];target=d["target_id"];current=False;axes=None
+        active=latest[key(d)]==d["id"]
+        d["historical"]=not active
         if kind in {"ASSET","IMAGE"}:
             a=s.conn.execute("SELECT status,sha256,path FROM asset WHERE root_id=? AND id=?",(rid,target)).fetchone()
             current=bool(a and a["status"]=="present" and a["sha256"]==d["sha256"])
@@ -83,15 +91,15 @@ def status(s,rid,fid):
         elif kind=="VERSION":
             v=_version(s,rid,target);current=ledger.current(s,rid,target);axes=ledger._state(s.conn,target)
             d["version"]=v["human_version"]
-            if current and axes["implementation"]=="IMPLEMENTED" and d["requirement_id"]:
+            if active and current and axes["implementation"]=="IMPLEMENTED" and d["requirement_id"]:
                 done.add(d["requirement_id"])
                 if axes["verification"]=="VERIFIED":verified.add(d["requirement_id"])
         d["current"]=current;d["axes"]=axes;links.append(d)
-        if not current and kind!="IMAGE":stale=True
+        if active and not current and kind!="IMAGE":stale=True
     reqs=[{**r,"implementation":"SOURCE_LINKED" if r["id"] in done else "OPEN","verification":"VERIFIED" if r["id"] in verified else "NOT_VERIFIED"} for r in f["requirements"]]
     deps=[dict(r) for r in s.conn.execute("SELECT d.depends_on AS id,f.title,f.state FROM future_feature_dependency d JOIN future_feature f ON f.id=d.depends_on WHERE d.feature_id=? ORDER BY f.number",(fid,))]
     blocked=[x for x in deps if x["state"]!="IMPLEMENTED"]
-    has_version=any(x["kind"]=="VERSION" and x["current"] and x["axes"]["implementation"]=="IMPLEMENTED" for x in links)
+    has_version=any(x["kind"]=="VERSION" and not x["historical"] and x["current"] and x["axes"]["implementation"]=="IMPLEMENTED" for x in links)
     evidence_state="REVIEW_REQUIRED" if stale else "SOURCE_LINKED" if has_version else "UNCONFIRMED"
     if reqs and 0<len(done)<len(reqs) and not stale:evidence_state="PARTIAL_SOURCE_LINKED"
     if f["state"]=="IMPLEMENTED" and (not has_version or len(done)<len(reqs) or blocked):evidence_state="REVIEW_REQUIRED"
@@ -115,14 +123,14 @@ def update(s,rid,fid,changes,expected_revision,actor="external-client",review=Fa
                 if v not in PRIORITIES:raise ValueError("FEATURE_INVALID_PRIORITY")
             elif k=="state":
                 if v not in STATES-{"MERGED"}:raise ValueError("FEATURE_INVALID_STATE")
-                if v in {"IMPLEMENTED","REJECTED"} and not review:raise ValueError("FEATURE_REVIEW_ROLE_REQUIRED")
+                if (v in {"IMPLEMENTED","REJECTED"} or old["state"] in {"IMPLEMENTED","REJECTED"}) and not review:raise ValueError("FEATURE_REVIEW_ROLE_REQUIRED")
                 if v=="REJECTED" and not text(patch.get("decision",old["decision"]),True).strip():raise ValueError("FEATURE_DECISION_REQUIRED")
             else:patch[k]=text(v,k=="title",240 if k=="title" else 100000)
         rev=old["revision"]+1
         vals={k:js(v) if k=="requirements" else v for k,v in patch.items()}
         c.execute("UPDATE future_feature SET "+",".join(k+"=?" for k in vals)+",revision=?,updated_at=? WHERE id=?",
                   (*vals.values(),rev,now(),fid))
-        if patch.get("state")=="IMPLEMENTED":
+        if patch.get("state",old["state"])=="IMPLEMENTED" and ("state" in patch or "requirements" in patch):
             st=status(s,rid,fid)
             if st["evidence_state"]!="SOURCE_LINKED" or st["blocked_by"]:raise ValueError("FEATURE_IMPLEMENTATION_LINKS_INCOMPLETE")
         event(c,rid,fid,"UPDATED",actor,rev,{"before":{k:old[k] for k in patch},"after":patch})
@@ -198,12 +206,26 @@ def history(s,rid,fid,limit=100,offset=0):
     rows=[{**dict(r),"detail":json.loads(r["detail"])} for r in s.conn.execute("SELECT * FROM future_feature_event WHERE root_id=? AND feature_id=? ORDER BY rowid DESC LIMIT ? OFFSET ?",(rid,fid,limit+1,offset))]
     return {"items":rows[:limit],"next_cursor":offset+limit if len(rows)>limit else None}
 def reconcile(s,rid,fid=None,limit=50,offset=0):
-    if fid:return status(s,rid,fid)
+    if fid:
+        f=row(s.conn,rid,fid)
+        return {**status(s,rid,fid),"candidate_links":code_candidates(s,rid,f["title"]+" "+f["original"],min(50,max(1,int(limit))))}
     data=listing(s,rid,limit=limit,offset=offset)
     return {"items":[x["implementation"] for x in data["items"]],"next_cursor":data["next_cursor"],"mode":"READ_ONLY_SOURCE_EVIDENCE"}
 def roadmap(s,rid,limit=50,offset=0):
     data=listing(s,rid,limit=limit,offset=offset)
     return {**data,"ready":[x["id"] for x in data["items"] if x["state"] in {"IDEA","PLANNING","PLANNED","PARTIAL","IN_DEVELOPMENT"} and not x["implementation"]["blocked_by"]],"mode":"PRIORITY_AND_DEPENDENCY_ORDER","automatic_development":False}
+def code_candidates(s,rid,query,limit):
+    """Local text matches are hints only; no new evidence or implementation claim."""
+    q=text(query)
+    if not q.strip():return []
+    hits=[]
+    for r in s.conn.execute("SELECT id,name,behavior,semantic_state FROM capability WHERE root_id=?",(rid,)):
+        score=max(similarity(q,r["name"]),similarity(q,r["behavior"]))
+        if score>0:hits.append({"kind":"CAPABILITY","target_id":r["id"],"label":r["name"],"state":r["semantic_state"],"score":round(score,3)})
+    for r in s.conn.execute("SELECT a.id,a.path,a.sha256,x.summary FROM asset a JOIN asset_annotation x ON x.asset_id=a.id AND x.root_id=a.root_id AND x.sha256=a.sha256 WHERE a.root_id=? AND a.status='present' AND x.state='CONFIRMED'",(rid,)):
+        score=max(similarity(q,r["path"]),similarity(q,r["summary"]))
+        if score>0:hits.append({"kind":"ASSET","target_id":r["id"],"label":r["path"],"sha256":r["sha256"],"score":round(score,3)})
+    return sorted(hits,key=lambda x:(-x["score"],x["label"]))[:limit]
 def suggest(s,rid,query="",limit=10):
     s.root(rid);limit=min(50,max(1,int(limit)))
-    return {"similar_features":candidates(s.conn,rid,query,limit),"roadmap":roadmap(s,rid,limit),"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
+    return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":roadmap(s,rid,limit),"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
