@@ -7,7 +7,7 @@ const inflight=new Map<string,Promise<Data>>();
 export function request(path:string,body?:Data):Promise<Data>{
  const method=body===undefined?"GET":"POST",encoded=body===undefined?undefined:JSON.stringify(body),key=method+":"+path+":"+encoded;
  const prior=inflight.get(key);if(prior)return prior;
- const task=(async()=>{const r=await fetch("/api/v1/"+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:encoded});const data=await r.json();if(!r.ok||data.status==="error")throw Error(data.errors?.join("; ")||data.detail||data.error||String(r.status));return data.data??data})();
+ const task=(async()=>{const r=await fetch("/api/v1/"+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:encoded});const data=await r.json();if(!r.ok||data.status==="error")throw Error((data.error_code||data.errors?.join("; ")||data.detail||data.error||String(r.status))+(data.request_id?" ["+data.request_id+"]":""));return data.data??data})();
  inflight.set(key,task);void task.then(()=>inflight.delete(key),()=>inflight.delete(key));return task;
 }
 export const call=(op:string,root_id?:string,args:Data={})=>request("call/"+op,{root_id,args});
