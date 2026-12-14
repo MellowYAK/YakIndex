@@ -65,7 +65,7 @@ def _serve(db,session):
     private_write(rp,s,True)
     try:
         from .lifecycle import DrainingAccess
-        gate=DrainingAccess(Access(db,c['roots'],c['role']));m=build(gate);app=OAuth(protocol_app(m,c),db,c)
+        gate=DrainingAccess(Access(db,c['roots'],c['role'],'mcp'));m=build(gate);app=OAuth(protocol_app(m,c),db,c)
         async def wrapped(scope,receive,send):
             if scope['type']=='http' and scope.get('path','').startswith('/_yakindex/'):
                 h=dict(scope['headers']);host=h.get(b'host',b'');origin=h.get(b'origin');allowed={f"127.0.0.1:{c['port']}".encode(),f"localhost:{c['port']}".encode()}
