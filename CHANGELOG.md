@@ -2,6 +2,13 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a13 — candidate
+
+- Direct managed HTTP MCP OAuth discovery and public client registration.
+- S256 PKCE, explicit local owner approval, expiring tokens and rotating refresh tokens.
+- Configure public HTTPS origin, approve and revoke connections from the native tray.
+- Preserve existing root/role scope and static bearer compatibility.
+
 ## 0.1.0a12 ? preview
 
 - Verified Exit: stop the API, managed and registered standalone MCP/API sessions and filesystem watchers for the selected database.

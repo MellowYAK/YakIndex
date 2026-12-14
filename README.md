@@ -94,7 +94,7 @@ Import the generated stdio configuration into a compatible local MCP client. Sta
 
 The workflow: search before editing, refresh after edits, review changed source hashes, update functional mapping and catalog annotations, then record version and verification evidence. A watcher is not an AI and does not automatically understand new functionality.
 
-**Remote clients:** optional Streamable HTTP listens on loopback only, is off by default and requires explicit project scope and bearer authentication. A separately secured remote connector is needed for cloud-hosted ChatGPT. See [integration](integration/README.md).
+**Direct MCP clients (a13 candidate):** managed Streamable HTTP supports OAuth discovery, dynamic public client registration and PKCE. Start MCP with an explicit project scope. For local clients use the loopback endpoint. For cloud clients configure a reachable HTTPS origin and forward it to the MCP listener; no network exposure is created automatically. Copy the endpoint, connect in the client, then enter the browser pairing code in **Approve MCP connection** in the tray. See [direct OAuth](VER/DIRECT_MCP_OAUTH.md).
 
 ## Explore your project visually
 

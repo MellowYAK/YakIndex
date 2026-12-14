@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a13",
+    "status": "candidate",
+    "added": [
+      "Direct managed HTTP MCP OAuth discovery, dynamic registration, PKCE and local owner approval.",
+      "Public HTTPS origin and OAuth connection revocation in native tray."
+    ],
+    "fixed": [
+      "Missing authentication returns HTTP 401 with resource metadata instead of opaque 403."
+    ],
+    "changed": [
+      "Public HTTPS access requires separately configured network routing. Existing scope and static bearer remain supported."
+    ]
+  },
+  {
     "version": "0.1.0a12",
     "status": "preview",
     "added": [

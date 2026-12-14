@@ -21,7 +21,8 @@ class ManagedMCP(unittest.TestCase):
     config,_=ctl.paths(db);token=ctl.load(config)['token'];url=active['url']
     for target,headers,method in [(url,{},'GET'),(url,{'Authorization':'Bearer wrong'},'POST'),(f'http://127.0.0.1:{port}/_yakindex/shutdown',{'Authorization':'Bearer '+token},'POST')]:
      with self.assertRaises(urllib.error.HTTPError) as e:urllib.request.urlopen(urllib.request.Request(target,headers=headers,method=method),timeout=3)
-     self.assertEqual(e.exception.code,403)
+     self.assertEqual(e.exception.code,401 if target==url else 403)
+     if target==url:self.assertIn('resource_metadata',e.exception.headers['WWW-Authenticate'])
     async def check():
      async with httpx2.AsyncClient(headers={'Authorization':'Bearer '+token},timeout=10) as http:
       async with streamable_http_client(url,http_client=http) as (read,write,*_):

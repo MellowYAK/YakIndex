@@ -1,5 +1,8 @@
 """Actual managed MCP listener and OAuth client exchange (no external network)."""
-import json,tempfile,unittest,urllib.request,urllib.error
+import asyncio,json,tempfile,unittest,urllib.request,urllib.error
+import httpx2
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 from pathlib import Path
 from urllib.parse import urlencode,urlsplit,parse_qs
 from yakindex import mcp_control as ctl,ports
@@ -35,7 +38,7 @@ class LiveOAuth(unittest.TestCase):
                             if line.startswith("data:"):return r.status,r.headers,json.loads(line[5:])
                         raise AssertionError("Missing SSE JSON-RPC payload")
                     raw=r.read()
-                    return r.status,r.headers,json.loads(raw) if "application/json" in r.headers.get("Content-Type","") else raw
+                    return r.status,r.headers,json.loads(raw) if raw and "application/json" in r.headers.get("Content-Type","") else raw
             try:
                 self.assertEqual(ctl.start(db)["state"],"ACTIVE")
                 status,h,_=request("/mcp");self.assertEqual(status,401);self.assertIn("resource_metadata",h["WWW-Authenticate"])
@@ -49,11 +52,19 @@ class LiveOAuth(unittest.TestCase):
                 status,h,_=request(pending);self.assertEqual(status,303);code=parse_qs(urlsplit(h["Location"]).query)["code"][0]
                 status,_,tokens=request(metadata["token_endpoint"],{"grant_type":"authorization_code","client_id":cid,"redirect_uri":redirect,"code":code,"code_verifier":verifier,"resource":base+"/mcp"},form=True)
                 self.assertEqual(status,200);token=tokens["access_token"]
-                init={"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"oauth-live","version":"1"}}}
-                status,h,data=request("/mcp",init,token=token);self.assertEqual(status,200);self.assertEqual(data["result"]["serverInfo"]["name"],"YakIndex")
-                session=h.get("Mcp-Session-Id")
-                status,_,_=request("/mcp",{"jsonrpc":"2.0","method":"notifications/initialized"},token=token,session=session);self.assertIn(status,{200,202,204})
-                status,_,data=request("/mcp",{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},token=token,session=session);self.assertEqual(status,200);self.assertIn("yakindex_usage",{t["name"] for t in data["result"]["tools"]})
+                async def check():
+                    async with httpx2.AsyncClient(headers={"Authorization":"Bearer "+token},timeout=15) as http:
+                        async with streamable_http_client(base+"/mcp",http_client=http) as (read,write,*_):
+                            async with ClientSession(read,write) as session:
+                                info=await session.initialize();self.assertEqual(info.server_info.name,"YakIndex")
+                                self.assertIn("yakindex_usage",{t.name for t in (await session.list_tools()).tools})
+                                result=await session.call_tool("yakindex_usage",{})
+                                data=result.structured_content or json.loads(result.content[0].text)
+                                self.assertEqual(data["role"],"read");self.assertEqual(data["scope"],[rid])
+                                blocked=await session.call_tool("yakindex_checkpoint_create",{"root_id":rid,"label":"blocked"})
+                                data=blocked.structured_content or json.loads(blocked.content[0].text)
+                                self.assertEqual(data["status"],"error")
+                asyncio.run(check())
                 store.revoke_all()
-                self.assertEqual(request("/mcp",init,token=token)[0],401)
+                self.assertEqual(request("/mcp",token=token)[0],401)
             finally:ctl.stop(db)
