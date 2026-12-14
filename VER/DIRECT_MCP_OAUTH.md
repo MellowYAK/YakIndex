@@ -10,3 +10,7 @@ Managed HTTP MCP supports RFC 9728 discovery, authorization server metadata, pub
 4. Revoke OAuth connections in the tray to invalidate OAuth tokens and registrations. Static bearer credentials are separate. No OAuth grant is issued without local approval.
 
 CLI equivalents: `python -m yakindex.mcp_control oauth-origin --origin https://your-host.example`, `oauth-pending`, `oauth-approve --code CODE`, `oauth-deny --code CODE`, `oauth-revoke-all`. Each accepts `--db`. Existing `start`, `stop`, `status`, and `configure` remain available. Cloud clients require reachable HTTPS and compatible OAuth behavior; no specific third-party client has been accepted live yet.
+
+## Explicit trusted local compatibility
+
+Secure OAuth/bearer remains the default. For a trusted local client unable to perform native authentication, the owner can stop MCP and choose **MCP authentication mode > Trusted local client (read-only, no token)**, then confirm the warning. Requires read-only selected roots, no public origin, loopback peer and local Host. Forwarded headers and invalid bearer credentials are not accepted as trusted access. Any local process may read the selected roots in this mode, including a local proxy; only use a proxy that authenticates its own clients. Never publish this endpoint directly. Changing scope or setting a public origin disables this mode. CLI: `auth-mode --mode trusted-local-read --confirm-local-trust`; revert with `auth-mode --mode secure`. No existing installation is switched automatically.

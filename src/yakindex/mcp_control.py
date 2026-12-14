@@ -30,7 +30,9 @@ def configure(db,roots,role,port):
     finally:svc.close()
     roots=sorted(set(roots))
     token=old['token'] if old and old['roots']==roots and old['role']==role else secrets.token_urlsafe(48)
-    private_write(config,{'roots':roots,'role':role,'port':port,'token':token,**({'public_origin':old['public_origin']} if old and old.get('public_origin') else {})})
+    # A scope change always resets explicitly trusted local access.
+    trusted=bool(old and old.get('trusted_local') and old['roots']==roots and old['role']==role and role=='read' and not old.get('public_origin'))
+    private_write(config,{'roots':roots,'role':role,'port':port,'token':token,'trusted_local':trusted,**({'public_origin':old['public_origin']} if old and old.get('public_origin') else {})})
     return status(db)
 def control(s,action):
     req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/_yakindex/{action}",data=b'{}' if action=='shutdown' else None,headers={'Authorization':'Bearer '+s['control_token']},method='POST' if action=='shutdown' else 'GET')
@@ -41,7 +43,7 @@ def identity(s):
     except (OSError,ValueError,KeyError):return None
 def status(db):
     cp,rp=paths(db);c=load(cp);s=load(rp);i=identity(s) if s else None
-    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'public_url':c['public_origin']+'/mcp' if c and c.get('public_origin') else None,'transport':'streamable-http','stdio':'independent on-demand local clients'}
+    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'public_url':c['public_origin']+'/mcp' if c and c.get('public_origin') else None,'auth_mode':'trusted-local-read' if c and c.get('trusted_local') else 'oauth-or-bearer','transport':'streamable-http','stdio':'independent on-demand local clients'}
 def serve(db):
     from .lifecycle import Session
     c=load(paths(db)[0])
@@ -102,17 +104,31 @@ def stop(db):
     wait_closed(s)
     if rp.exists():raise ValueError('MCP shutdown record not cleared')
     return status(db)
+def set_auth_mode(db,mode,confirmed=False):
+    cp,rp=paths(db);c=load(cp)
+    if not c:raise ValueError('Configure MCP scope first')
+    if rp.exists() and not recover(rp,load(rp)):raise ValueError('Stop MCP before changing authentication')
+    if mode not in {'secure','trusted-local-read'}:raise ValueError('Unknown authentication mode')
+    if mode=='trusted-local-read' and (not confirmed or c['role']!='read' or c.get('public_origin')):
+        raise ValueError('Trusted local access requires explicit confirmation, read-only scope and no public origin')
+    c['trusted_local']=mode=='trusted-local-read';private_write(cp,c)
+    return status(db)
+
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
+        if a.action=='auth-mode':
+            result=set_auth_mode(db,a.mode,a.confirm_local_trust);print(json.dumps(result,ensure_ascii=True));return
         if a.action.startswith('oauth-'):
             from .oauth import Store,origin
             cp,rp=paths(db);c=load(cp)
             if not c:raise ValueError('Configure MCP scope first')
             if a.action=='oauth-origin':
                 if rp.exists() and not recover(rp,load(rp)):raise ValueError('Stop MCP before changing the public origin')
-                c['public_origin']=origin(a.origin);private_write(cp,c);result=status(db)
+                c['public_origin']=origin(a.origin)
+                if c['public_origin']:c['trusted_local']=False
+                private_write(cp,c);result=status(db)
             else:
                 store=Store(db,c)
                 if a.action=='oauth-pending':

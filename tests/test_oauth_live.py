@@ -68,3 +68,29 @@ class LiveOAuth(unittest.TestCase):
                 store.revoke_all()
                 self.assertEqual(request("/mcp",token=token)[0],401)
             finally:ctl.stop(db)
+
+    def test_trusted_local_actual_sdk(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root=Path(td)/"project";root.mkdir()
+            db=Path(td)/"state"/"index.sqlite3";svc=Service(db)
+            rid=svc.register(root)["id"];svc.close()
+            port=ports.free_port();ctl.configure(db,[rid],"read",port)
+            with self.assertRaises(ValueError):ctl.set_auth_mode(db,"trusted-local-read")
+            self.assertEqual(ctl.set_auth_mode(db,"trusted-local-read",True)["auth_mode"],"trusted-local-read")
+            try:
+                ctl.start(db)
+                with self.assertRaises(ValueError):ctl.set_auth_mode(db,"secure")
+                async def check():
+                    async with httpx2.AsyncClient(timeout=15) as http:
+                        async with streamable_http_client(f"http://127.0.0.1:{port}/mcp",http_client=http) as (read,write,*_):
+                            async with ClientSession(read,write) as session:
+                                await session.initialize()
+                                self.assertIn("yakindex_usage",{t.name for t in (await session.list_tools()).tools})
+                                result=await session.call_tool("yakindex_checkpoint_create",{"root_id":rid,"label":"blocked"})
+                                data=result.structured_content or json.loads(result.content[0].text)
+                                self.assertEqual(data["status"],"error")
+                asyncio.run(check())
+            finally:ctl.stop(db)
+            ctl.configure(db,[rid],"write",port)
+            self.assertEqual(ctl.status(db)["auth_mode"],"oauth-or-bearer")
+            with self.assertRaises(ValueError):ctl.set_auth_mode(db,"trusted-local-read",True)

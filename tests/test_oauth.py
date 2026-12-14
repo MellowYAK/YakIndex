@@ -26,7 +26,7 @@ class OAuthTest(unittest.TestCase):
         out=[]
         async def send(m):out.append(m)
         async def receive():return {"type":"http.request","body":raw,"more_body":False}
-        asyncio.run(self.app({"type":"http","method":method,"path":url.path,"query_string":url.query.encode(),"headers":headers},receive,send))
+        asyncio.run(self.app({"type":"http","method":method,"path":url.path,"query_string":url.query.encode(),"headers":headers,"client":("127.0.0.1",12345)},receive,send))
         return out[0]["status"],dict(out[0]["headers"]),out[1]["body"]
     def test_discovery_and_pairing(self):
         code,h,_=self.request("/mcp");self.assertEqual(code,401);self.assertIn(b"resource_metadata",h[b"www-authenticate"])
@@ -80,3 +80,14 @@ class OAuthTest(unittest.TestCase):
         self.app.store.decide(self.app.store.pending()[0]["pairing"],False)
         status,h,_=self.request(pending);self.assertEqual(status,303)
         self.assertEqual(parse_qs(urlsplit(h[b"location"].decode()).query),{"error":["access_denied"],"state":["denial"]})
+
+    def test_trusted_local_is_explicit_and_read_only(self):
+        self.config={**self.config,"public_origin":"","trusted_local":True}
+        self.app=OAuth(self.app.app,self.db,self.config)
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],200)
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000",token="wrong")[0],401)
+        self.assertEqual(self.request("/mcp",host="evil.test")[0],403)
+        self.app=OAuth(self.app.app,self.db,{**self.config,"role":"write"})
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],401)
+        self.app=OAuth(self.app.app,self.db,{**self.config,"public_origin":"https://mcp.example.test"})
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],401)

@@ -25,7 +25,7 @@ def redirect_ok(value):
                     (p.scheme=="https" or (p.scheme=="http" and p.hostname in {"127.0.0.1","localhost","::1"})))
     except ValueError: return False
 def binding(config):
-    return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin")},sort_keys=True))
+    return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin","trusted_local")},sort_keys=True))
 def store_path(db): return Path(db).with_name(Path(db).name+".oauth.sqlite3")
 
 class Store:
@@ -85,6 +85,7 @@ class OAuth:
         self.metadata=self.issuer+"/.well-known/oauth-protected-resource/mcp"
         self.hosts={f"127.0.0.1:{self.port}",f"localhost:{self.port}",urlsplit(self.issuer).netloc}
         self.origins={self.local,f"http://localhost:{self.port}",self.issuer}
+        self.trusted_local=bool(config.get("trusted_local") and config["role"]=="read" and not config.get("public_origin"))
     async def __call__(self,scope,receive,send):
         if scope["type"]!="http":return await self.app(scope,receive,send)
         h=dict(scope["headers"]);path=scope["path"];method=scope["method"]
@@ -181,7 +182,10 @@ class OAuth:
         if path!="/mcp":return await error("not_found",404)
         auth=h.get(b"authorization",b"")
         supplied=auth[7:].decode("ascii") if auth.startswith(b"Bearer ") and auth.isascii() else ""
-        if not (secrets.compare_digest(supplied,self.config["token"]) or self.store.valid(supplied)):
+        # Explicit owner opt-in only. A local reverse proxy can forward this access;
+        # it must authenticate its own clients. Never enable on a public origin.
+        local_trust=self.trusted_local and not auth and h.get(b"host",b"") in {f"127.0.0.1:{self.port}".encode(),f"localhost:{self.port}".encode()} and (scope.get("client") or ("",0))[0] in {"127.0.0.1","::1"} and not any(k in h for k in (b"forwarded",b"x-forwarded-for",b"x-forwarded-host",b"x-forwarded-proto"))
+        if not (local_trust or secrets.compare_digest(supplied,self.config["token"]) or self.store.valid(supplied)):
             challenge='Bearer resource_metadata="'+self.metadata+'"'
             if auth:challenge+=', error="invalid_token"'
             return await reply(401,{"error":"invalid_token" if auth else "authorization_required"},[(b"www-authenticate",challenge.encode())])
