@@ -30,3 +30,9 @@ jobs:
         run: |
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /win32icon:installer\YakIndex.ico /out:YakIndex-ci.exe installer\YakIndex-Windows.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install pinned project dependencies
+        run: python -m pip install -e .
+      - name: Actual managed MCP OAuth and regression
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
