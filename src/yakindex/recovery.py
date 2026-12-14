@@ -168,6 +168,7 @@ def entries(s,rid,cid):
     if not cp:raise ValueError("Checkpoint outside scope")
     return dict(cp),[dict(x) for x in s.conn.execute("SELECT path,sha256,mode FROM checkpoint_file WHERE checkpoint_id=? ORDER BY path",(cid,))]
 def compare(s,rid,cid,paths=None):
+    from .restore_impact import related_capabilities,preview
     cp,files=entries(s,rid,cid);base=root(s,rid)
     if cp["kind"]=="AUTO_PROJECT":
         from .inventory import scan
@@ -184,10 +185,11 @@ def compare(s,rid,cid,paths=None):
         h,mode,_=inspect_file(base,rel)
         verify_object(s.conn,f["sha256"])
         # Shared capability references are warnings, never an assertion of complete impact.
-        related=[dict(r) for r in s.conn.execute("SELECT DISTINCT v.capability_id FROM capability_version v JOIN capability cap ON cap.id=v.capability_id JOIN json_each(v.source_basis) j JOIN asset a ON a.id=json_extract(j.value,'$.asset_id') WHERE cap.root_id=? AND a.path=?",(rid,rel))]
-        out.append({"path":rel,"current_sha256":h,"target_sha256":f["sha256"],"current_mode":mode,"target_mode":f["mode"],"state":"MATCHING" if h==f["sha256"] and (h is None or mode==f["mode"]) else "REMOVE" if f["sha256"] is None else "CHANGED" if h else "MISSING","related_capabilities":[x["capability_id"] for x in related]})
-    raw=json.dumps({"root":rid,"checkpoint":cid,"files":out},sort_keys=True,separators=(",",":"))
-    return {"checkpoint":cp,"files":out,"confirmation":"RESTORE "+digest(raw.encode()),"scope":"COMPLETE_INDEXED_REVISION" if cp["kind"]=="AUTO_PROJECT" and paths is None else "WHOLE_SELECTED_FILES","warning":"Shared files may contain unrelated edits. Review changes and stop concurrent editors before restore. Runtime checks must be rerun."}
+        related=related_capabilities(s.conn,rid,rel)
+        out.append({"path":rel,"current_sha256":h,"target_sha256":f["sha256"],"current_mode":mode,"target_mode":f["mode"],"state":"MATCHING" if h==f["sha256"] and (h is None or mode==f["mode"]) else "REMOVE" if f["sha256"] is None else "CHANGED" if h else "MISSING","related_capabilities":related})
+    impact=preview(s,rid,cp,out)
+    raw=json.dumps({"root":rid,"checkpoint":cid,"files":out,"impact":impact},sort_keys=True,separators=(",",":"))
+    return {"checkpoint":cp,"files":out,"impact":impact,"confirmation":"RESTORE "+digest(raw.encode()),"scope":"COMPLETE_INDEXED_REVISION" if cp["kind"]=="AUTO_PROJECT" and paths is None else "WHOLE_SELECTED_FILES","warning":"Shared files may contain unrelated edits. Review changes and stop concurrent editors before restore. Runtime checks must be rerun."}
 def write(c,base,rel,target_hash,mode,expected,expected_mode):
     p=path_at(base,rel)
     if inspect_file(base,rel)[:2]!=(expected,expected_mode):raise ValueError("Concurrent change: "+rel)
