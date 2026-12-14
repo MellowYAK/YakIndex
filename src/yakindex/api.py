@@ -118,10 +118,9 @@ def create_app(db,token,port=8765,ui_dir=None):
         except RuntimeError as exc:raise HTTPException(503,str(exc))
     @app.post("/api/v1/backup")
     def backup():
-        from .backup import export
-        svc=Service(db)
-        try:return export(svc)
-        finally:svc.close()
+        result=access.call("backup_export")
+        if result["status"]!="ok":return JSONResponse(result,400)
+        return result["data"]
     ui=Path(ui_dir or os.environ.get("YAKINDEX_UI_DIR") or Path(__file__).parent/"web_static")
     if (ui/"index.html").is_file():app.mount("/",StaticFiles(directory=ui,html=True),name="ui")
     return app
