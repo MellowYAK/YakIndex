@@ -44,3 +44,6 @@ Source 779dbc6fc71136e72d1fa400c0d563001440ab40; ZIP SHA256 e2ed38dd6263651586ce
 
 ### a19 continuation (2026-12-14)
 IN_PROGRESS: preserve existing streaming changes; verified database+CAS export and larger acceptance fixture added. Full acceptance and deployment pending.
+
+### a19 cloud continuation (2026-12-14)
+Exact local changes were preserved at GitHub commit 0c1428bf410506579b04a7991d418134a8d4b1e0 on the candidate branch, with SHA-256 matching the local revision 22. Local focused streaming and backup tests had passed previously; cloud continuation adds managed watch, backup materialization, pinning, conservative reachability GC, dependency hints and localized controls. New implementation is CANDIDATE / NOT_RUN until actual CI evidence is returned. Main and installed a18 remain unchanged. Never merge or deploy solely on the basis of this record.
