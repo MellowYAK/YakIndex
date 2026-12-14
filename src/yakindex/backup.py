@@ -56,3 +56,14 @@ def verify(folder):
         for h in hashes:recovery.verify_object(c,h)
         return {"integrity":"ok","objects":len(hashes)}
     finally:c.close()
+
+def materialize(folder,rid,cid,destination):
+    """Verify the isolated backup before reconstructing any files."""
+    verify(folder)
+    db=Path(folder)/"index.sqlite3"
+    c=sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)
+    c.row_factory=sqlite3.Row
+    try:
+        from .materialize import materialize as restore_copy
+        return restore_copy(c,rid,cid,destination)
+    finally:c.close()
