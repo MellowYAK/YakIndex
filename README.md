@@ -159,3 +159,9 @@ Dependencies, Applications, Infrastructure, Configuration, and Project Versions 
 
 ### Automatic source history
 Every index reconciliation captures a SHA-256-deduplicated revision of in-scope regular files, independently of AI. New objects live beside the database in its .objects/sha256 directory; legacy inline objects remain readable. Project status and activity report COMPLETE/PARTIAL, gaps, exclusions, and checkpoint identity. Existing checkpoint tools compare and restore selected paths, including newer paths in a complete automatic revision. Back up the database and object directory together. Only captured bytes are recoverable; protected/excluded paths and files over 16 MiB are not promised. Explicit restore authorization and existing safety limits apply.
+
+### a19 candidate recovery and storage management
+
+The candidate branch contains managed registered-root watchers with persisted per-root opt-out and durable queue reconciliation. In Settings, verified backups include the SQLite database and content-addressed objects. A complete automatic revision can be reconstructed into a new directory. Pin checkpoints and preview conservative orphan collection; the exact preview confirmation is required before any removal. All retained history is protected. These local-owner operations are also available through the shared CLI; scoped MCP clients cannot perform global storage operations. Static restore impact hints never prove historical or runtime dependency completeness.
+
+This is a candidate until Windows/Linux, UI, and installed-version acceptance are recorded. The active a18 release is not replaced by editing this document.
