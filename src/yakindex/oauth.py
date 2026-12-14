@@ -74,7 +74,7 @@ class Store:
         with self.tx() as c:c.execute("DELETE FROM oauth")
     def valid(self,token):
         if not token or len(token)>256:return False
-        with self.tx() as c:return bool(self.get(c,"access",digest(token)))
+        with self.tx() as c:return self.get(c,"access",digest(token)) is not None
 
 class OAuth:
     def __init__(self,app,db,config):
@@ -180,7 +180,7 @@ class OAuth:
         except (ValueError,TypeError,KeyError,UnicodeError):return await error("invalid_request")
         if path!="/mcp":return await error("not_found",404)
         auth=h.get(b"authorization",b"")
-        supplied=auth[7:].decode("ascii","ignore") if auth.startswith(b"Bearer ") else ""
+        supplied=auth[7:].decode("ascii") if auth.startswith(b"Bearer ") and auth.isascii() else ""
         if not (secrets.compare_digest(supplied,self.config["token"]) or self.store.valid(supplied)):
             challenge='Bearer resource_metadata="'+self.metadata+'"'
             if auth:challenge+=', error="invalid_token"'

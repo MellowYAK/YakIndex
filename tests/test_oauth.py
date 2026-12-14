@@ -72,3 +72,11 @@ class OAuthTest(unittest.TestCase):
         self.assertTrue(self.app.store.valid("test"))
         self.assertFalse(Store(self.db,{**self.config,"role":"write"}).valid("test"))
         self.assertEqual(self.request("/register","POST",{"redirect_uris":["javascript:alert(1)"]})[0],400)
+        redirect="https://client.example.test/callback"
+        _,_,body=self.request("/register","POST",{"redirect_uris":[redirect]})
+        cid=json.loads(body)["client_id"]
+        _,h,_=self.request("/authorize?"+urlencode({"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce("a"*64),"state":"denial"}))
+        pending=h[b"location"].decode()
+        self.app.store.decide(self.app.store.pending()[0]["pairing"],False)
+        status,h,_=self.request(pending);self.assertEqual(status,303)
+        self.assertEqual(parse_qs(urlsplit(h[b"location"].decode()).query),{"error":["access_denied"],"state":["denial"]})
