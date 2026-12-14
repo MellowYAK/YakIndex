@@ -53,7 +53,8 @@ class LiveOAuth(unittest.TestCase):
                 self.assertEqual(request(pending)[0],200)
                 if os.environ.get("YAKINDEX_OAUTH_BROWSER")=="1":
                     script=Path(__file__).resolve().parents[1]/"ui"/"tests"/"oauth-browser.mjs"
-                    run=subprocess.run(["node",str(script),pending,sys.executable,str(db),row["pairing"],redirect],check=True,capture_output=True,text=True,timeout=45)
+                    run=subprocess.run(["node",str(script),pending,sys.executable,str(db),row["pairing"],redirect],capture_output=True,text=True,timeout=45)
+                    self.assertEqual(run.returncode,0,run.stderr)
                     callback=json.loads(run.stdout)
                     self.assertEqual(callback["state"],"live");code=callback["code"]
                 else:
