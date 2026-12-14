@@ -47,9 +47,9 @@ def build(access):
         """Save an idea without authorizing development. Duplicate candidates require a deliberate choice."""
         return access.call("feature_create",root_id,original=original,title=title,source=source,source_ref=source_ref,priority=priority,allow_duplicate=allow_duplicate)
     @register()
-    def yakindex_feature_search(root_id:str,query:str,limit:int=50,offset:int=0,state:str|None=None)->dict:return access.call("feature_search",root_id,query=query,limit=limit,offset=offset,state=state)
+    def yakindex_feature_search(root_id:str,query:str,limit:int=50,offset:int=0,state:str|None=None,category:str|None=None)->dict:return access.call("feature_search",root_id,query=query,limit=limit,offset=offset,state=state,category=category)
     @register()
-    def yakindex_feature_list(root_id:str,state:str|None=None,limit:int=50,offset:int=0)->dict:return access.call("feature_list",root_id,state=state,limit=limit,offset=offset)
+    def yakindex_feature_list(root_id:str,state:str|None=None,limit:int=50,offset:int=0,category:str|None=None)->dict:return access.call("feature_list",root_id,state=state,limit=limit,offset=offset,category=category)
     @register()
     def yakindex_feature_get(root_id:str,feature_id:str)->dict:return access.call("feature_get",root_id,feature_id=feature_id)
     @register()
