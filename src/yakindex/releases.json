@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a20",
+    "status": "candidate",
+    "added": [
+      "Structured project-scoped request lifecycle metadata and correlation IDs.",
+      "Registered tool discovery, contract fingerprint, role-scoped compatibility gateway.",
+      "Open semantic batches, stale capabilities and next-action guidance in work audit."
+    ],
+    "fixed": [],
+    "changed": [
+      "New audit panel strings localized in English, Hebrew and Russian. Full native localization and subsequent roadmap stages remain pending."
+    ]
+  },
+  {
     "version": "0.1.0a19",
     "status": "candidate",
     "added": [
