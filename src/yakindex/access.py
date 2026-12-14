@@ -7,12 +7,28 @@ DEFAULT_MCP_ROLE="write"
 
 READ={"work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
-REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
+REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
+OWNER={"retention_preview","retention_collect","backup_export","backup_verify"}
 class Access:
     def __init__(self,db,roots,role="read"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
         self.db=db;self.roots=frozenset(roots);self.role=role
     def call(self,op,rid=None,**args):
+        if op in OWNER:
+            req=uid();svc=None
+            try:
+                if self.role!="owner":raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
+                svc=Service(self.db)
+                from . import retention,backup
+                if op=="retention_preview":data=retention.preview(svc)
+                elif op=="retention_collect":data=retention.collect(svc,args["confirmation"])
+                elif op=="backup_export":data=backup.export(svc)
+                else:data=backup.verify(args["path"])
+                return {"schema_version":"1.0","project_id":None,"request_id":req,"basis_revision":None,"status":"ok","data":data,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":[]}
+            except (ValueError,OSError,KeyError,TypeError) as exc:
+                return {"schema_version":"1.0","project_id":None,"request_id":req,"basis_revision":None,"status":"error","data":None,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":[str(exc)]}
+            finally:
+                if svc:svc.close()
         if op=="activity":
             from .activity import snapshot
             req=uid()
@@ -98,6 +114,9 @@ class Access:
                     result=semantics.capability(svc,rid,args["capability_id"]);result["ledger"]=ledger.history(svc,rid,args["capability_id"])
                 elif op=="checkpoints_list":result=recovery.list_checkpoints(svc,rid,args.get("limit",100))
                 elif op=="checkpoint_create":result=recovery.create(svc,rid,args["label"],args.get("asset_ids"))
+                elif op=="checkpoint_pin":
+                    from .retention import pin
+                    result=pin(svc,rid,args["checkpoint_id"],args["pinned"])
                 elif op=="checkpoint_compare":result=recovery.compare(svc,rid,args["checkpoint_id"],args.get("paths"))
                 elif op=="checkpoint_restore":result=recovery.restore(svc,rid,args["checkpoint_id"],args["paths"],args["confirmation"])
                 elif op=="restore_events":result=recovery.events(svc,rid)
