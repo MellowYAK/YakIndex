@@ -41,7 +41,7 @@ def candidates(c,rid,query,limit=10):
         if score>0:found.append({k:d[k] for k in ("id","number","title","original","state","priority")}|{"score":round(score,3)})
     return sorted(found,key=lambda x:(-x["score"],x["number"]))[:limit]
 def create(s,rid,original,title=None,source="USER",source_ref="",priority="UNSPECIFIED",allow_duplicate=False,actor="external-client"):
-    s.root(rid);original=text(original,True);title=text(title if title is not None else original.splitlines()[0][:240],True,240)
+    s.root(rid);original=text(original,True);title=text(title if title is not None else next(x.strip() for x in original.splitlines() if x.strip())[:240],True,240)
     if source not in SOURCES or priority not in PRIORITIES or type(allow_duplicate) is not bool:raise ValueError("FEATURE_INVALID_METADATA")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
     try:
@@ -191,16 +191,20 @@ def merge(s,rid,source_id,target_id,source_revision,target_revision,reason,actor
         event(c,rid,target_id,"MERGED_FROM",actor,target_revision+1,{"source_id":source_id,"reason":reason,"source_snapshot":source})
         c.commit();return get(s,rid,target_id)
     except BaseException:c.rollback();raise
-def listing(s,rid,state=None,query="",limit=50,offset=0):
+def listing(s,rid,state=None,query="",limit=50,offset=0,category=None):
     s.root(rid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset))
     if state is not None and state not in STATES:raise ValueError("FEATURE_INVALID_STATE")
-    ids=[r[0] for r in s.conn.execute("SELECT id FROM future_feature WHERE root_id=? AND (? IS NULL OR state=?) ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END,number",(rid,state,state))]
+    categories={None:"", "future":" AND state NOT IN ('IMPLEMENTED','REJECTED','MERGED')",
+        "development":" AND state IN ('IN_DEVELOPMENT','PARTIAL')","ai":" AND source='AI'",
+        "completed":" AND state IN ('IMPLEMENTED','REJECTED','MERGED','DEFERRED')"}
+    if category not in categories:raise ValueError("FEATURE_INVALID_CATEGORY")
+    ids=[r[0] for r in s.conn.execute("SELECT id FROM future_feature WHERE root_id=? AND (? IS NULL OR state=?)"+categories[category]+" ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END,number",(rid,state,state))]
     if query:
         matches={r["id"] for r in candidates(s.conn,rid,query,len(ids))}
         ids=[i for i in ids if i in matches]
     items=[get(s,rid,i) for i in ids[offset:offset+limit]]
     counts={r[0]:r[1] for r in s.conn.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))}
-    return {"items":items,"total":len(ids),"counts":counts,"next_cursor":offset+limit if offset+limit<len(ids) else None}
+    return {"items":items,"total":len(ids),"counts":counts,"existing_capabilities":s.conn.execute("SELECT count(*) FROM capability WHERE root_id=? AND semantic_state='CONFIRMED'",(rid,)).fetchone()[0],"next_cursor":offset+limit if offset+limit<len(ids) else None}
 def history(s,rid,fid,limit=100,offset=0):
     row(s.conn,rid,fid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset))
     rows=[{**dict(r),"detail":json.loads(r["detail"])} for r in s.conn.execute("SELECT * FROM future_feature_event WHERE root_id=? AND feature_id=? ORDER BY rowid DESC LIMIT ? OFFSET ?",(rid,fid,limit+1,offset))]
