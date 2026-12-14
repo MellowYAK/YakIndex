@@ -162,7 +162,7 @@ def create(s,rid,label,asset_ids=None):
         c.commit();return result
     except BaseException:c.rollback();raise
 def list_checkpoints(s,rid,limit=100):
-    return [dict(x) for x in s.conn.execute("SELECT c.*, (SELECT count(*) FROM checkpoint_file f WHERE f.checkpoint_id=c.id) AS files, (SELECT r.checkpoint_id FROM source_revision r JOIN capability_version v ON v.id=c.version_id WHERE r.root_id=c.root_id AND r.revision=v.basis ORDER BY r.rowid DESC LIMIT 1) AS project_revision_checkpoint FROM source_checkpoint c WHERE root_id=? ORDER BY rowid DESC LIMIT ?",(rid,min(200,max(1,int(limit)))))]
+    return [dict(x) for x in s.conn.execute("SELECT c.*, EXISTS(SELECT 1 FROM checkpoint_pin p WHERE p.checkpoint_id=c.id) AS pinned, (SELECT count(*) FROM checkpoint_file f WHERE f.checkpoint_id=c.id) AS files, (SELECT r.checkpoint_id FROM source_revision r JOIN capability_version v ON v.id=c.version_id WHERE r.root_id=c.root_id AND r.revision=v.basis ORDER BY r.rowid DESC LIMIT 1) AS project_revision_checkpoint FROM source_checkpoint c WHERE root_id=? ORDER BY rowid DESC LIMIT ?",(rid,min(200,max(1,int(limit)))))]
 def entries(s,rid,cid):
     cp=s.conn.execute("SELECT * FROM source_checkpoint WHERE id=? AND root_id=?",(cid,rid)).fetchone()
     if not cp:raise ValueError("Checkpoint outside scope")
