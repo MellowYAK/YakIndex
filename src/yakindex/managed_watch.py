@@ -1,5 +1,6 @@
 """Owner-local multi-root watcher lifecycle; durable indexing stays in QueueWorker."""
-import threading,time
+import os,threading,time
+from pathlib import Path
 from .service import Service
 from .watch import watch
 
@@ -11,6 +12,7 @@ class ManagedWatchers:
         self.wakeup=threading.Event()
         self.states={}
         self.supervisor=None
+        self.lease=None
 
     def preferences(self):
         svc=Service(self.db)
@@ -19,10 +21,28 @@ class ManagedWatchers:
             return {row["id"]:row["id"] not in disabled for row in svc.roots()}
         finally:svc.close()
 
+    def _acquire_lease(self):
+        path=Path(self.db).resolve().with_name(Path(self.db).name+".watch.lock")
+        path.parent.mkdir(parents=True,exist_ok=True)
+        f=path.open("a+b")
+        try:
+            if os.name=="nt":
+                import msvcrt
+                f.seek(0,os.SEEK_END)
+                if not f.tell():f.write(b"0");f.flush()
+                f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BaseException:
+            f.close();raise RuntimeError("WATCH_MANAGER_ALREADY_ACTIVE")
+        self.lease=f
+
     def start(self):
         with self.lock:
             if self.closing.is_set():raise RuntimeError("WATCH_MANAGER_CLOSED")
             if self.supervisor is not None:return
+            self._acquire_lease()
             self.supervisor=threading.Thread(target=self._run,name="YakIndexWatchManager")
             self.supervisor.start()
 
@@ -129,3 +149,4 @@ class ManagedWatchers:
         if self.supervisor:self.supervisor.join()
         with self.lock:threads=[x["thread"] for x in self.states.values() if x["thread"]]
         for thread in threads:thread.join()
+        if self.lease:self.lease.close();self.lease=None
