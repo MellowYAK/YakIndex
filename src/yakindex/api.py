@@ -8,38 +8,24 @@ from fastapi.staticfiles import StaticFiles
 from .access import Access
 from .storage import default_db
 from .service import Service
-from .watch import watch
 from .workspace import now,uid
 
 def create_app(db,token,port=8765,ui_dir=None):
     if len(token)<32:raise ValueError("A random local API token is required")
     db=Path(db).resolve()
-    lock=threading.Lock();state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None,"phase":"STOPPED"}
     from .jobs import QueueWorker
+    from .managed_watch import ManagedWatchers
     queue=QueueWorker(db)
+    watchers=ManagedWatchers(db)
     closing=threading.Event()
     def begin_shutdown():
-        closing.set();queue.stop.set()
-        with lock:
-            if state["stop"]:state["phase"]="STOPPING";state["stop"].set()
-    def watch_status():
-        return {"running":bool(state["thread"] and state["thread"].is_alive()),"root_id":state["root_id"],"error":state["error"],"last_result":state["last_result"],"phase":state["phase"]}
-    def stop_watch():
-        with lock:
-            if state["stop"]:state["phase"]="STOPPING";state["stop"].set()
-            thread=state["thread"]
-        if thread:thread.join(190)
-        if not thread or not thread.is_alive():state["phase"]="STOPPED"
-        return watch_status()
+        closing.set();queue.stop.set();watchers.begin_shutdown()
     @asynccontextmanager
     async def lifespan(app):
-        queue.start()
+        queue.start();watchers.start()
         try:yield
         finally:
-            begin_shutdown();stop_watch()
-            thread=state["thread"]
-            if thread:thread.join()
-            queue.close()
+            begin_shutdown();watchers.close();queue.close()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.begin_shutdown=begin_shutdown
     access=Access(db,[],"owner")
@@ -88,7 +74,7 @@ def create_app(db,token,port=8765,ui_dir=None):
         svc=Service(db)
         try:schema=svc.conn.execute("PRAGMA user_version").fetchone()[0]
         finally:svc.close()
-        return {"status":"ok","schema_version":"1.0","db_schema":schema,"engine":"graphifyy==0.9.129","storage":"SQLite","database":str(db),"remote_mcp":"NOT_RUN","watcher":watch_status()}
+        return {"status":"ok","schema_version":"1.0","db_schema":schema,"engine":"graphifyy==0.9.129","storage":"SQLite","database":str(db),"remote_mcp":"NOT_RUN","watcher":watchers.status()}
     @app.post("/api/v1/call/{operation}")
     def call(operation:str,body:dict):
         rid=body.get("root_id");args=body.get("args",{})
@@ -113,27 +99,23 @@ def create_app(db,token,port=8765,ui_dir=None):
         except (OSError,ValueError,KeyError) as exc:raise HTTPException(400,str(exc))
         finally:svc.close()
     @app.get("/api/v1/watch/status")
-    def get_watch():return watch_status()
+    def get_watch(root_id:str|None=None):return watchers.status(root_id)
     @app.post("/api/v1/watch/start")
     def start_watch(body:dict):
         rid=body.get("root_id")
-        svc=Service(db)
-        try:svc.root(rid)
+        try:return watchers.set_enabled(rid,True)
         except ValueError as exc:raise HTTPException(400,str(exc))
-        finally:svc.close()
-        with lock:
-            if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
-            if state["thread"] and state["thread"].is_alive():raise HTTPException(409,"Watcher already running")
-            stop=threading.Event();state.update(stop=stop,root_id=rid,error=None,last_result=None,phase="STARTING")
-            def worker():
-                try:watch(db,rid,2,stop,lambda r:state.update(last_result=r),lambda:state.update(phase="WATCHING"))
-                except Exception as exc:state.update(error=str(exc),phase="FAILED")
-                finally:
-                    if state["phase"]!="FAILED":state["phase"]="STOPPED"
-            state["thread"]=threading.Thread(target=worker,name="YakIndexWatcher",daemon=True);state["thread"].start()
-        return watch_status()
+        except RuntimeError as exc:raise HTTPException(503,str(exc))
     @app.post("/api/v1/watch/stop")
-    def end_watch():return stop_watch()
+    def end_watch(body:dict|None=None):
+        rid=(body or {}).get("root_id")
+        if rid is None:
+            roots=watchers.preferences()
+            if len(roots)!=1:raise HTTPException(400,"WATCH_ROOT_REQUIRED")
+            rid=next(iter(roots))
+        try:return watchers.set_enabled(rid,False)
+        except ValueError as exc:raise HTTPException(400,str(exc))
+        except RuntimeError as exc:raise HTTPException(503,str(exc))
     @app.post("/api/v1/backup")
     def backup():
         from .backup import export
