@@ -22,9 +22,9 @@ def main():
     configure=subs.add_parser("agent-config")
     configure.add_argument("--root",action="append",required=True)
     configure.add_argument("--role",choices=["read","write","review"],default=None)
-    from .access import Access,READ,WRITE,REVIEW
+    from .access import Access,READ,WRITE,REVIEW,OWNER
     invoke=subs.add_parser("call",help="Call the shared YakIndex operation contract")
-    invoke.add_argument("operation",choices=sorted(READ|WRITE|REVIEW))
+    invoke.add_argument("operation",choices=sorted(READ|WRITE|REVIEW|OWNER))
     invoke.add_argument("--root")
     inputs=invoke.add_mutually_exclusive_group()
     inputs.add_argument("--args-json",default="{}")
