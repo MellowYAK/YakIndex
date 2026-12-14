@@ -44,7 +44,20 @@ class LiveOAuth(unittest.TestCase):
                 status,h,_=request("/mcp");self.assertEqual(status,401);self.assertIn("resource_metadata",h["WWW-Authenticate"])
                 status,_,metadata=request("/.well-known/oauth-protected-resource/mcp");self.assertEqual(status,200);self.assertEqual(metadata["resource"],base+"/mcp")
                 status,_,metadata=request("/.well-known/oauth-authorization-server");self.assertEqual(status,200)
-                redirect="https://client.example.test/callback";status,_,client=request(metadata["registration_endpoint"],{"redirect_uris":[redirect],"client_name":"Live fixture"})
+                redirect="https://client.example.test/callback";received=[]
+                if os.environ.get("YAKINDEX_OAUTH_BROWSER")=="1":
+                    from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
+                    from threading import Thread
+                    class Callback(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            received.append(parse_qs(urlsplit(self.path).query))
+                            self.send_response(200);self.end_headers();self.wfile.write(b"Fixture callback received")
+                        def log_message(self,*args):pass
+                    callback_server=ThreadingHTTPServer(("127.0.0.1",0),Callback)
+                    Thread(target=callback_server.serve_forever,daemon=True).start()
+                    self.addCleanup(callback_server.server_close);self.addCleanup(callback_server.shutdown)
+                    redirect=f"http://127.0.0.1:{callback_server.server_port}/callback"
+                status,_,client=request(metadata["registration_endpoint"],{"redirect_uris":[redirect],"client_name":"Live fixture"})
                 self.assertEqual(status,201);cid=client["client_id"];verifier="v"*64
                 status,h,_=request(metadata["authorization_endpoint"]+"?"+urlencode({"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce(verifier),"state":"live","resource":base+"/mcp"}))
                 self.assertEqual(status,303);pending=h["Location"]
@@ -57,6 +70,7 @@ class LiveOAuth(unittest.TestCase):
                     self.assertEqual(run.returncode,0,run.stderr)
                     callback=json.loads(run.stdout)
                     self.assertEqual(callback["state"],"live");code=callback["code"]
+                    self.assertEqual(received[0]["code"],[code]);self.assertEqual(received[0]["state"],["live"])
                 else:
                     receipt=store.decide(row["pairing"],True);self.assertEqual(receipt["state"],"approved")
                     status,h,_=request(pending);self.assertEqual(status,303);code=parse_qs(urlsplit(h["Location"]).query)["code"][0]
