@@ -29,9 +29,27 @@ jobs:
         run: '& "${{ runner.temp }}/yi-app/venv/Scripts/python.exe" release/installed_acceptance.py --repo . --out "${{ runner.temp }}/yi-evidence"'
       - if: runner.os == 'Linux'
         run: '"${{ runner.temp }}/yi-app/venv/bin/python" release/installed_acceptance.py --repo . --out "${{ runner.temp }}/yi-evidence"'
+      - name: Browser acceptance on Edge (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:YAKINDEX_TEST_PYTHON = Join-Path $env:RUNNER_TEMP 'yi-app\venv\Scripts\python.exe'
+          $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe","$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $edge) { throw 'Microsoft Edge executable unavailable' }
+          $env:YAKINDEX_EDGE_EXE = $edge
+          $env:YAKINDEX_UI_EVIDENCE = Join-Path $env:RUNNER_TEMP 'yi-ui-evidence'
+          npm ci --prefix ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build --prefix ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ui/tests/browser-acceptance.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: evidence-${{ matrix.os }}
-          path: ${{ runner.temp }}/yi-evidence/report.json
+          path: |
+            ${{ runner.temp }}/yi-evidence/report.json
+            ${{ runner.temp }}/yi-evidence/regression.log
+            ${{ runner.temp }}/yi-ui-evidence/
           if-no-files-found: warn
