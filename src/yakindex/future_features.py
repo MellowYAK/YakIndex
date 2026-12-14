@@ -278,4 +278,5 @@ def handoff(s,rid):
         f=get(s,rid,fid)
         f["history"]=[{**dict(r),"detail":json.loads(r["detail"])} for r in s.conn.execute("SELECT * FROM future_feature_event WHERE root_id=? AND feature_id=? ORDER BY rowid",(rid,fid))]
         items.append(f)
-    return {"root_id":rid,"generated_at":now(),"features":items,"open_feature_ids":[f["id"] for f in items if f["state"] not in {"IMPLEMENTED","REJECTED","MERGED"} or (f["state"]=="IMPLEMENTED" and f["implementation"]["evidence_state"]=="REVIEW_REQUIRED")],"automatic_development":False,"image_bytes_included":False,"image_bytes_operation":"feature_image_read"}
+    from .handoff_context import snapshot
+    return {"project_context":snapshot(s,rid),"root_id":rid,"generated_at":now(),"features":items,"open_feature_ids":[f["id"] for f in items if f["state"] not in {"IMPLEMENTED","REJECTED","MERGED"} or (f["state"]=="IMPLEMENTED" and f["implementation"]["evidence_state"]=="REVIEW_REQUIRED")],"automatic_development":False,"image_bytes_included":False,"image_bytes_operation":"feature_image_read"}
