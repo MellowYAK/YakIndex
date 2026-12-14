@@ -35,8 +35,13 @@ def build(access):
         name="yakindex_"+operation
         if operation not in allowed_operations() or name not in registry:
             return {"status":"error","error_code":"OPERATION_NOT_AVAILABLE","data":None}
-        try:bound=inspect.signature(registry[name]).bind(**(arguments or {}))
-        except TypeError:return {"status":"error","error_code":"INVALID_ARGUMENTS","data":None}
+        try:
+            from pydantic import TypeAdapter
+            signature=inspect.signature(registry[name])
+            bound=signature.bind(**(arguments or {}))
+            for key,value in bound.arguments.items():
+                bound.arguments[key]=TypeAdapter(signature.parameters[key].annotation).validate_python(value,strict=True)
+        except (TypeError,ValueError):return {"status":"error","error_code":"INVALID_ARGUMENTS","data":None}
         return registry[name](*bound.args,**bound.kwargs)
     @register()
     def yakindex_discovery(observed_tools:list[str]|None=None)->dict:
@@ -101,6 +106,8 @@ def build(access):
     @register()
     def yakindex_analysis_next(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_next",root_id,max_files=max_files,asset_ids=asset_ids)
     @register()
+    def yakindex_analysis_batch_close(root_id:str,batch_id:str,reason:str)->dict:return access.call("analysis_batch_close",root_id,batch_id=batch_id,reason=reason)
+    @register()
     def yakindex_analysis_submit(root_id:str,batch_id:str,basis_revision:int,proposal:dict,actor:str="external-client")->dict:return access.call("analysis_submit",root_id,batch_id=batch_id,basis_revision=basis_revision,proposal=proposal,actor=actor)
     @register()
     def yakindex_analysis_review(root_id:str,proposal_id:str,decision:str,actor:str="authorized-reviewer")->dict:return access.call("analysis_review",root_id,proposal_id=proposal_id,decision=decision,actor=actor)
@@ -111,9 +118,9 @@ def build(access):
     @register()
     def yakindex_capability_get(root_id:str,capability_id:str)->dict:return access.call("capability_get",root_id,capability_id=capability_id)
     @register()
-    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None)->dict:
+    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None,defer:bool=False,job_id:str|None=None)->dict:
         """Run local incremental scan, dependency extraction and graph, then return only compact semantic gaps. Write role required."""
-        return access.call("work_prepare",root_id,limit=limit,request_key=request_key)
+        return access.call("work_prepare",root_id,limit=limit,request_key=request_key,defer=defer,job_id=job_id)
     @register()
     def yakindex_work_audit(root_id:str,limit:int=4)->dict:
         """Read compact current-index coverage, pending reviews and technical uncertainty without rescanning or model calls."""
