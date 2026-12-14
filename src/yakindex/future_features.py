@@ -279,3 +279,18 @@ def handoff(s,rid):
         f["history"]=[{**dict(r),"detail":json.loads(r["detail"])} for r in s.conn.execute("SELECT * FROM future_feature_event WHERE root_id=? AND feature_id=? ORDER BY rowid",(rid,fid))]
         items.append(f)
     return {"root_id":rid,"generated_at":now(),"features":items,"open_feature_ids":[f["id"] for f in items if f["state"] not in {"IMPLEMENTED","REJECTED","MERGED"} or (f["state"]=="IMPLEMENTED" and f["implementation"]["evidence_state"]=="REVIEW_REQUIRED")],"automatic_development":False,"image_bytes_included":False,"image_bytes_operation":"feature_image_read"}
+
+def record_reconciliation(s,rid,basis):
+    import hashlib
+    c=s.conn
+    changed=0
+    for f in c.execute("SELECT id,revision FROM future_feature WHERE root_id=? ORDER BY number",(rid,)).fetchall():
+        st=status(s,rid,f["id"])
+        summary={"evidence_state":st["evidence_state"],"requirements":[{"id":r["id"],"implementation":r["implementation"],"verification":r["verification"]} for r in st["requirements"]],"links":[{"id":r["id"],"kind":r["kind"],"current":r["current"],"historical":r["historical"],"path":r.get("path"),"axes":r["axes"]} for r in st["links"]],"blocked_by":[{"id":r["id"],"state":r["state"],"reason":r.get("reason")} for r in st["blocked_by"]]}
+        payload=js(summary);digest=hashlib.sha256(payload.encode()).hexdigest()
+        prior=c.execute("SELECT digest,payload FROM feature_reconciliation WHERE root_id=? AND feature_id=?",(rid,f["id"])).fetchone()
+        if prior and prior["digest"]!=digest:
+            event(c,rid,f["id"],"EVIDENCE_RECONCILED","index",f["revision"],{"basis_revision":basis,"before":json.loads(prior["payload"]),"after":summary})
+            changed+=1
+        c.execute("INSERT INTO feature_reconciliation VALUES(?,?,?,?,?) ON CONFLICT(feature_id) DO UPDATE SET basis=excluded.basis,digest=excluded.digest,payload=excluded.payload",(f["id"],rid,basis,digest,payload))
+    return {"changed_features":changed,"basis_revision":basis,"automatic_implementation":False}

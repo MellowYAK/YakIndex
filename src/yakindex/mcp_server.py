@@ -11,8 +11,10 @@ def build(access):
     registry={}
     def register():
         def decorate(fn):
-            m.tool()(fn)
-            registry[fn.__name__]=fn
+            name=fn.__name__
+            if name in {"yakindex_usage","yakindex_discovery","yakindex_gateway"} or name.removeprefix("yakindex_") in allowed_operations():
+                m.tool()(fn)
+                registry[name]=fn
             return fn
         return decorate
     def allowed_operations():
@@ -21,13 +23,14 @@ def build(access):
     def discovery(observed_tools=None):
         allowed=allowed_operations()
         contracts={name:str(inspect.signature(fn)) for name,fn in sorted(registry.items())}
-        fingerprint=hashlib.sha256(json.dumps(contracts,sort_keys=True).encode()).hexdigest()
+        fingerprint=hashlib.sha256(json.dumps({"version":__version__,"role":access.role,"contracts":contracts},sort_keys=True).encode()).hexdigest()
         tools=sorted(contracts)
         missing=sorted(set(tools)-set(observed_tools)) if observed_tools is not None else []
+        unexpected=sorted(set(observed_tools)-set(tools)) if observed_tools is not None else []
         return {"server_version":__version__,"contract_fingerprint":fingerprint,"registered_tools":tools,
-                "allowed_operations":sorted(allowed),"missing_client_tools":missing,
+                "allowed_operations":sorted(allowed),"missing_client_tools":missing,"unexpected_client_tools":unexpected,
                 "unregistered_operations":sorted(op for op in allowed if "yakindex_"+op not in registry),
-                "compatibility_state":"CLIENT_REPORT_MISMATCH" if missing else "CLIENT_REPORTED_MATCH" if observed_tools is not None else "CLIENT_CATALOG_UNOBSERVED",
+                "compatibility_state":"CLIENT_REPORT_MISMATCH" if missing or unexpected else "CLIENT_REPORTED_MATCH" if observed_tools is not None else "CLIENT_CATALOG_UNOBSERVED",
                 "fallback_tool":"yakindex_gateway","scope":sorted(access.roots),"role":access.role}
     @register()
     def yakindex_gateway(operation:str,arguments:dict|None=None)->dict:
@@ -138,11 +141,11 @@ def build(access):
     @register()
     def yakindex_analysis_plan(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_plan",root_id,max_files=max_files,asset_ids=asset_ids)
     @register()
-    def yakindex_analysis_next(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_next",root_id,max_files=max_files,asset_ids=asset_ids)
+    def yakindex_analysis_next(root_id:str,max_files:int=6,asset_ids:list[str]|None=None,batch_id:str|None=None,claim_id:str|None=None,lease_seconds:int|None=None)->dict:return access.call("analysis_next",root_id,max_files=max_files,asset_ids=asset_ids,batch_id=batch_id,claim_id=claim_id,lease_seconds=lease_seconds)
     @register()
     def yakindex_analysis_batch_close(root_id:str,batch_id:str,reason:str)->dict:return access.call("analysis_batch_close",root_id,batch_id=batch_id,reason=reason)
     @register()
-    def yakindex_analysis_submit(root_id:str,batch_id:str,basis_revision:int,proposal:dict,actor:str="external-client")->dict:return access.call("analysis_submit",root_id,batch_id=batch_id,basis_revision=basis_revision,proposal=proposal,actor=actor)
+    def yakindex_analysis_submit(root_id:str,batch_id:str,basis_revision:int,proposal:dict,actor:str="external-client",claim_id:str|None=None,lease_generation:int|None=None)->dict:return access.call("analysis_submit",root_id,batch_id=batch_id,basis_revision=basis_revision,proposal=proposal,actor=actor,claim_id=claim_id,lease_generation=lease_generation)
     @register()
     def yakindex_analysis_review(root_id:str,proposal_id:str,decision:str,actor:str="authorized-reviewer")->dict:return access.call("analysis_review",root_id,proposal_id=proposal_id,decision=decision,actor=actor)
     @register()

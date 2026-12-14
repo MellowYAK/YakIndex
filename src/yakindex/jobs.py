@@ -1,7 +1,8 @@
 """Durable index jobs; shared by CLI, MCP and local UI."""
 import json,os,logging,sqlite3,threading
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from .workspace import uid,now
+from .request_audit import current_request
 SCHEMA="""
 CREATE TABLE index_job(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),state TEXT NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT,result TEXT);
 PRAGMA user_version=4;
@@ -19,7 +20,9 @@ def decode(row):
     clock=datetime.now(timezone.utc).isoformat()
     out["queue_wait_ms"]=elapsed(out["created_at"],out["started_at"] or out["finished_at"] or clock)
     out["execution_ms"]=elapsed(out["started_at"],out["finished_at"] or clock)
+    out.pop("lease_owner",None)
     out["cancellable"]=out["state"]=="QUEUED"
+    out["lease_state"]="UNCONFIRMED" if out["state"]=="UNCONFIRMED" else "LIVE_RUNNER" if out["state"]=="RUNNING" else "NOT_RUNNING"
     return out
 def status(s,rid,jid):
     row=s.conn.execute("SELECT * FROM index_job WHERE id=? AND root_id=?",(jid,rid)).fetchone()
@@ -51,7 +54,7 @@ def enqueue(s,rid,request_key=None):
         old=existing(c,rid,request_key)
         if old:c.commit();return old
         jid=uid()
-        c.execute("INSERT INTO index_job(id,root_id,state,created_at,request_key) VALUES(?,?,?,?,?)",(jid,rid,"QUEUED",now(),request_key))
+        c.execute("INSERT INTO index_job(id,root_id,state,created_at,request_key,basis_revision,request_id) VALUES(?,?,?,?,?,?,?)",(jid,rid,"QUEUED",now(),request_key,c.execute("SELECT coalesce(max(revision),0) FROM generation WHERE root_id=?",(rid,)).fetchone()[0],current_request.get()))
         c.commit()
     except BaseException:c.rollback();raise
     return status(s,rid,jid)
@@ -64,17 +67,37 @@ def refresh(s,rid,defer=False,job_id=None,request_key=None):
     from .lifecycle import ensure_open
     ensure_open(s.db)
     # Conditional claim; a concurrent worker cannot execute the same job twice.
+    owner=uid();at=now()
+    # A long atomic SQLite transaction cannot publish heartbeats to another
+    # writer. Expiry alone never permits takeover of a live or uncertain runner.
+    seconds=int(os.environ.get("YAKINDEX_JOB_LEASE_SECONDS","300"))
+    if seconds<=0:raise ValueError("LEASE_INVALID")
+    until=(datetime.fromisoformat(at)+timedelta(seconds=seconds)).isoformat()
     with c:
-        cur=c.execute("UPDATE index_job SET state='RUNNING',started_at=?,runner_pid=? WHERE root_id=? AND id=? AND state='QUEUED' AND NOT EXISTS (SELECT 1 FROM index_job other WHERE other.root_id=index_job.root_id AND other.state='RUNNING')",(now(),os.getpid(),rid,job_id))
+        cur=c.execute("UPDATE index_job SET state='RUNNING',started_at=?,runner_pid=?,lease_owner=?,lease_generation=lease_generation+1,attempt=attempt+1,heartbeat_at=?,lease_expires_at=? WHERE root_id=? AND id=? AND state='QUEUED' AND NOT EXISTS (SELECT 1 FROM index_job other WHERE other.root_id=index_job.root_id AND other.state='RUNNING')",(at,os.getpid(),owner,at,until,rid,job_id))
         claimed=cur.rowcount==1
+        generation=c.execute("SELECT lease_generation FROM index_job WHERE id=? AND root_id=?",(job_id,rid)).fetchone()[0]
     if not claimed:return status(s,rid,job_id)
+    fence=(job_id,owner,generation)
     try:
-        result=s.index(rid)
-        state="COMPLETE" if result["graph"]["state"]!="stale" and result.get("recovery",{}).get("state")!="PARTIAL" else "PARTIAL"
-    except Exception as exc:
-        result={"error":str(exc)[:1000]};state="FAILED"
-    with c:c.execute("UPDATE index_job SET state=?,finished_at=?,result=? WHERE id=? AND root_id=?",(state,now(),json.dumps(result),job_id,rid))
+        s.index(rid,job_fence=fence)
+    except Exception:
+        # A post-commit activity-log failure must not undo a committed job.
+        with c:c.execute("UPDATE index_job SET state='FAILED',finished_at=?,result=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=? WHERE id=? AND root_id=? AND state='RUNNING' AND lease_owner=? AND lease_generation=?",(now(),json.dumps({"error":"INDEX_FAILED"}),now(),job_id,rid,owner,generation))
     return status(s,rid,job_id)
+
+def check_fence(c,rid,fence):
+    if fence is None:return
+    jid,owner,generation=fence
+    if not c.execute("SELECT 1 FROM index_job WHERE id=? AND root_id=? AND state='RUNNING' AND lease_owner=? AND lease_generation=?",(jid,rid,owner,generation)).fetchone():
+        raise ValueError("LEASE_FENCED")
+
+def publish(c,rid,fence,result):
+    if fence is None:return
+    check_fence(c,rid,fence)
+    jid,owner,generation=fence
+    state="COMPLETE" if result["graph"]["state"]!="stale" and result.get("recovery",{}).get("state")!="PARTIAL" else "PARTIAL"
+    c.execute("UPDATE index_job SET state=?,finished_at=?,result=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=? WHERE id=? AND root_id=? AND lease_owner=? AND lease_generation=?",(state,now(),json.dumps(result),now(),jid,rid,owner,generation))
 def cancel(s,rid,jid):
     with s.conn:
         cur=s.conn.execute("UPDATE index_job SET state='CANCELLED',finished_at=? WHERE id=? AND root_id=? AND state='QUEUED'",(now(),jid,rid))
@@ -114,11 +137,11 @@ class QueueWorker:
                     if not self.roots:return
                     params=tuple(sorted(self.roots))
                     where=" AND root_id IN ("+",".join("?" for _ in params)+")"
-                running=c.execute("SELECT id,root_id,runner_pid FROM index_job WHERE state='RUNNING'"+where,params).fetchall()
+                running=c.execute("SELECT id,root_id,runner_pid,lease_generation FROM index_job WHERE state='RUNNING'"+where,params).fetchall()
                 for row in running:
                     if absent(row["runner_pid"]):
                         with c:
-                            c.execute("UPDATE index_job SET state='UNCONFIRMED',finished_at=?,result=? WHERE id=? AND state='RUNNING' AND runner_pid=?",(now(),json.dumps({"error":"Runner exited before durable completion; inspect index before requesting a new refresh."}),row["id"],row["runner_pid"]))
+                            c.execute("UPDATE index_job SET state='UNCONFIRMED',finished_at=?,result=?,lease_owner=NULL,lease_expires_at=NULL,lease_generation=lease_generation+1 WHERE id=? AND state='RUNNING' AND runner_pid=? AND lease_generation=?",(now(),json.dumps({"error":"RUNNER_EXITED_UNCONFIRMED"}),row["id"],row["runner_pid"],row["lease_generation"]))
                 # Do not take a second job for a root with a live runner.
                 row=c.execute("SELECT id,root_id FROM index_job WHERE state='QUEUED'"+where+" AND NOT EXISTS (SELECT 1 FROM index_job active WHERE active.root_id=index_job.root_id AND active.state='RUNNING') ORDER BY rowid LIMIT 1",params).fetchone()
                 if row and not self.stop.is_set() and not barrier(self.db).exists():

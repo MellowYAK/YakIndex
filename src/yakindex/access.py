@@ -26,10 +26,12 @@ class Access:
             finally:c.close()
         ident,start=audit.begin(self.db,known,scoped,self.role,self.channel)
         failed=False
+        context=audit.current_request.set(ident)
         try:result=self._call(op,rid,**args)
         except Exception:
             failed=True
             result={"schema_version":"1.0","project_id":None,"basis_revision":None,"status":"error","data":None,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":["INTERNAL_ERROR"]}
+        finally:audit.current_request.reset(context)
         result["request_id"]=ident
         result["error_code"]="INTERNAL_ERROR" if failed else audit.code_for(result)
         try:audit.finish(self.db,ident,start,result,failed)
@@ -158,13 +160,13 @@ class Access:
                 elif op=="catalog_submit":result=catalog.submit(svc,rid,args["basis_revision"],args["items"],args.get("actor","external-client"))
                 elif op=="catalog_review":result=catalog.review(svc,rid,args["annotation_ids"],args["decision"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_plan":result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
-                elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"))
+                elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"),args.get("batch_id"),args.get("claim_id"),args.get("lease_seconds"))
                 elif op=="analysis_batch_close":result=semantics.batch_close(svc,rid,args["batch_id"],args["reason"],args.get("actor","authorized-reviewer"))
-                elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"))
+                elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"),args.get("claim_id"),args.get("lease_generation"))
                 elif op=="analysis_review":result=semantics.review(svc,rid,args["proposal_id"],args["decision"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_list":
                     import json
-                    result={"batches":[dict(r) for r in svc.conn.execute("SELECT id,basis,state,created_at FROM analysis_batch WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))],"proposals":[{**dict(r),"payload":json.loads(r["payload"])} for r in svc.conn.execute("SELECT * FROM proposal WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))]}
+                    result={"batches":[dict(r) for r in svc.conn.execute("SELECT id,basis,state,created_at,lease_generation,lease_expires_at,heartbeat_at,attempt,request_id FROM analysis_batch WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))],"proposals":[{**dict(r),"payload":json.loads(r["payload"])} for r in svc.conn.execute("SELECT * FROM proposal WHERE root_id=? ORDER BY created_at DESC LIMIT 100",(rid,))]}
                 elif op=="capabilities_list":result=semantics.capabilities(svc,rid)
                 elif op=="capability_get":
                     result=semantics.capability(svc,rid,args["capability_id"]);result["ledger"]=ledger.history(svc,rid,args["capability_id"])

@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a22 - candidate
+
+- Incremental Python symbol deltas, durable leases and fencing for technical jobs and semantic batches.
+- Role-scoped discovery, request correlation and Project Brain evidence reconciliation.
+- Additive schema migration; unsupported parsing remains unknown.
+
 ## 0.1.0a21 - candidate
 
 - Project Brain: future ideas, immutable original intent, requirements, decisions, history, links and dependency roadmap.

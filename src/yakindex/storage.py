@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==18:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==19:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -122,7 +122,17 @@ def connect(db):
             for statement in IMAGE_SCHEMA:c.execute(statement)
             c.execute("PRAGMA user_version=18")
             version=18
-        if version!=18:
+        if version==18:
+            from .semantic_delta import SCHEMA as DELTA_SCHEMA
+            for statement in DELTA_SCHEMA:c.execute(statement)
+            for column in ("lease_generation INTEGER NOT NULL DEFAULT 0","lease_owner TEXT","lease_expires_at TEXT","heartbeat_at TEXT","attempt INTEGER NOT NULL DEFAULT 0","basis_revision INTEGER","request_id TEXT"):
+                c.execute("ALTER TABLE index_job ADD COLUMN "+column)
+            for column in ("lease_generation INTEGER NOT NULL DEFAULT 0","lease_owner TEXT","lease_expires_at TEXT","heartbeat_at TEXT","lease_seconds INTEGER","attempt INTEGER NOT NULL DEFAULT 0","request_id TEXT"):
+                c.execute("ALTER TABLE analysis_batch ADD COLUMN "+column)
+            c.execute("CREATE TABLE feature_reconciliation(feature_id TEXT PRIMARY KEY REFERENCES future_feature(id),root_id TEXT NOT NULL REFERENCES root(id),basis INTEGER NOT NULL,digest TEXT NOT NULL,payload TEXT NOT NULL)")
+            c.execute("PRAGMA user_version=19")
+            version=19
+        if version!=19:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

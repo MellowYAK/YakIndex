@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a22",
+    "status": "candidate",
+    "added": [
+      "Cached Python AST symbol deltas with hash-bound history and explicit unknown results.",
+      "Durable technical job and semantic batch leases, fencing, request correlation and reconciliation."
+    ],
+    "fixed": [
+      "Role-scoped MCP registry and contract fingerprint."
+    ],
+    "changed": [
+      "Additive database migration; no automatic semantic approval or runtime proof."
+    ]
+  },
+  {
     "version": "0.1.0a21",
     "status": "candidate",
     "added": [

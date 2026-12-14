@@ -1,5 +1,8 @@
 """Structured operation audit. Never store request bodies, tokens, paths or source."""
 import time,uuid
+from contextvars import ContextVar
+current_request=ContextVar("yakindex_request_id",default=None)
+
 from .workspace import uid,now
 
 def identifier(value):
@@ -14,7 +17,10 @@ def code_for(result):
     if "outside scope" in message.lower() or "outside granted scope" in message.lower():return "SCOPE_DENIED"
     if "outside granted role" in message.lower() or "OWNER_LOCAL_OPERATION_REQUIRED" in message:return "ROLE_DENIED"
     if "stale" in message.lower():return "STALE_BASIS"
-    if "shutting down" in message.lower():return "SHUTTING_DOWN"
+    if "shutting down" in message.lower() or "shutdown in progress" in message.lower():return "SHUTTING_DOWN"
+    if message in {"LEASE_REQUIRED","LEASE_FENCED","LEASE_ACTIVE","BATCH_NOT_PENDING","BATCH_REVIEW_PENDING","BATCH_BASIS_CHANGED","LEASE_INVALID","BATCH_OUTSIDE_SCOPE"}:return message
+    if "conflict" in message.lower():return "CONFLICT"
+    if "invalid" in message.lower() or "required" in message.lower():return "VALIDATION_ERROR"
     return "OPERATION_ERROR"
 
 def begin(db,op,rid,role,channel):

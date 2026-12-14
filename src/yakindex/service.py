@@ -21,19 +21,21 @@ class Service:
         if row is None:
             raise ValueError("Unknown root")
         return row
-    def index(self,rid):
+    def index(self,rid,job_fence=None):
         from . import activity
         self.root(rid);ident=activity.begin(self,rid)
         try:
-            result=self._index(rid)
+            result=self._index(rid,job_fence)
         except BaseException as exc:
             self.conn.rollback();activity.finish(self,ident,"FAILED",{"error":str(exc)[:1000]});raise
         activity.finish(self,ident,"PARTIAL" if result["graph"]["state"]=="stale" or result["recovery"]["state"]=="PARTIAL" else "COMPLETE",result)
         return result
-    def _index(self,rid):
+    def _index(self,rid,job_fence=None):
+        from . import jobs
         c=self.conn
         c.execute("BEGIN IMMEDIATE")
         try:
+            jobs.check_fence(c,rid,job_fence)
             if c.execute("SELECT 1 FROM restore_event WHERE root_id=? AND state IN ('PENDING','PARTIAL_RECOVERY_REQUIRED')",(rid,)).fetchone():
                 raise ValueError("INDEX_RESTORE_UNRESOLVED")
             root=Path(self.root(rid)["path"])
@@ -96,15 +98,23 @@ class Service:
             prior_graph=graph.status(c,rid)
             if prior_gen and not dependency_stats["record_changes"] and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
                 recovery_result=recovery.capture_revision(self,rid,prior_gen["revision"],observed)
+                result={"recovery":recovery_result,"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
+                jobs.publish(c,rid,job_fence,result)
                 c.commit()
-                return {"recovery":recovery_result,"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
+                return result
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             semantics.invalidate(c,rid,rev)
             ledger.invalidate(c,rid)
             recovery_result=recovery.capture_revision(self,rid,rev,observed)
+            from . import semantic_delta
+            delta_result=semantic_delta.record(self,rid,rev)
+            from . import future_features
+            feature_changes=future_features.record_reconciliation(self,rid,rev)
+            result={"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result,"semantic_delta":delta_result,"feature_reconciliation":feature_changes}
+            jobs.publish(c,rid,job_fence,result)
             c.commit()
-            return {"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result}
+            return result
         except BaseException:
             c.rollback()
             raise

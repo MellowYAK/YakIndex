@@ -1,7 +1,7 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a21 (Project Brain candidate)
-Active installed preview: 0.1.0a20; source 83ae73a36ed2623084c4f833fdd1b596a68e7b4e.
+Development version: 0.1.0a22 (candidate)
+Active installed preview before a22 deployment: 0.1.0a21; source 09c0b17c80db9b3456110c434e549ed303159b93.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
