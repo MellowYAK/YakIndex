@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a23 - candidate
+
+- Reviewed functional and catalogue profiles, multilingual metadata, source anchors and provenance.
+- Explicit coverage denominators, gaps and separate runtime evidence.
+- Dependency metadata and typed graph projection, Project Brain recommendations.
+
 ## 0.1.0a22 - candidate
 
 - Incremental versioned Python AST and 23 installed Tree-sitter language adapters (including TSX and conservative C/C++ header parsing); changed symbols, signatures, parent scopes and bounded import/call hints.

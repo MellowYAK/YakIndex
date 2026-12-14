@@ -68,6 +68,12 @@ def audit(s,rid,limit=4):
         else:action=None
         result["next_action"]=action
         result["project_brain"]={"counts":{r[0]:r[1] for r in c.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))},"roadmap_operation":"feature_roadmap","search_operation":"feature_search","development_authorized_by_saved_idea":False}
+        result["functional_coverage"]=t["coverage"]
+        cov=result["functional_coverage"]
+        if result["state"]=="INDEXED_SCOPE_REVIEWED" and (cov["gap_count"] or cov["open_batches"] or cov["pending_proposals"] or not cov["review"]["all_present_sources_reviewed"] or not cov["all_catalogued"]):
+            result["state"]="SEMANTIC_WORK_PENDING"
+        if result["next_action"] is None and cov["gaps"]:
+            result["next_action"]={**cov["gaps"][0]["next_action"],"reason":cov["gaps"][0]["reason"]}
         result["recovery"]=st["recovery"]
         c.commit();return result
     except BaseException:c.rollback();raise

@@ -1,7 +1,7 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a22 (candidate)
-Active installed preview before a22 deployment: 0.1.0a21; source 09c0b17c80db9b3456110c434e549ed303159b93.
+Development version: 0.1.0a23 (candidate)
+Active installed preview before a23 deployment: 0.1.0a22; source 09cf88ac2d2c0d644735a1f16cab8c95cfe9c4d2.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)

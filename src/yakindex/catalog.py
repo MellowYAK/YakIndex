@@ -1,5 +1,6 @@
 """Source-bound external enrichment and local metadata search; no model runner."""
-import json,re
+import json,re,unicodedata
+from .functional_profiles import catalog as stored_profile
 from .workspace import uid,now
 from .semantics import revision
 
@@ -41,7 +42,7 @@ def submit(s,rid,basis,items,actor):
         if basis!=revision(s,rid):raise ValueError("STALE basis")
         output=[];seen=set()
         for item in items:
-            if not isinstance(item,dict) or set(item)!={"asset_id","sha256","category","summary","tags","aliases","confidence","limitations"}:raise ValueError("Invalid annotation fields")
+            if not isinstance(item,dict) or set(item)-{"profile"}!={"asset_id","sha256","category","summary","tags","aliases","confidence","limitations"}:raise ValueError("Invalid annotation fields")
             aid=item["asset_id"];digest=item["sha256"]
             if aid in seen:raise ValueError("Duplicate asset in batch")
             seen.add(aid);asset(s,rid,aid,digest)
@@ -53,9 +54,12 @@ def submit(s,rid,basis,items,actor):
             tags_json=json.dumps(tags,ensure_ascii=False);aliases_json=json.dumps(aliases,ensure_ascii=False)
             values=(rid,aid,digest,category,summary,tags_json,aliases_json,confidence,limitations)
             previous=c.execute("SELECT id,state FROM asset_annotation WHERE root_id=? AND asset_id=? AND sha256=? AND category=? AND summary=? AND tags=? AND aliases=? AND confidence=? AND limitations=? AND state IN ('PROPOSED','CONFIRMED') ORDER BY rowid DESC LIMIT 1",values).fetchone()
-            if previous:output.append({**dict(previous),"duplicate":True});continue
+            from .functional_profiles import validate,catalog as stored_profile,encode
+            profile=validate(c,rid,item.get("profile"),{aid})
+            if previous and stored_profile(c,previous["id"])==profile:output.append({**dict(previous),"duplicate":True});continue
             ident=uid()
             c.execute("INSERT INTO asset_annotation VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",(ident,rid,aid,digest,basis,category,summary,tags_json,aliases_json,confidence,limitations,"PROPOSED",actor,now()))
+            if profile:c.execute("INSERT INTO catalog_profile VALUES(?,?)",(ident,encode(profile)))
             output.append({"id":ident,"state":"PROPOSED","duplicate":False})
         c.commit();return output
     except BaseException:c.rollback();raise
@@ -75,7 +79,10 @@ def review(s,rid,ids,decision,actor):
             state="CONFIRMED" if decision=="CONFIRM" else "REJECTED"
             c.execute("UPDATE asset_annotation SET state=?,reviewer=?,reviewed_at=? WHERE id=?",(state,actor,now(),ident))
             if state=="CONFIRMED":
-                c.execute("INSERT INTO annotation_search VALUES(?,?,?,?,?,?)",(ident,rid,r["category"],r["summary"]," ".join(json.loads(r["tags"]))," ".join(json.loads(r["aliases"]))))
+                from .functional_profiles import validate,catalog as stored_profile
+                profile=validate(c,rid,stored_profile(c,ident),{r["asset_id"]})
+                aliases=[v for vals in profile.get("aliases_by_language",{}).values() for v in vals]
+                c.execute("INSERT INTO annotation_search VALUES(?,?,?,?,?,?)",(ident,rid,r["category"],r["summary"]," ".join(json.loads(r["tags"]))," ".join(json.loads(r["aliases"])+aliases+[profile.get("human_name",""),profile.get("description",""),profile.get("role","")])))
             output.append({"id":ident,"state":state})
         c.commit();return output
     except BaseException:c.rollback();raise
@@ -84,18 +91,19 @@ def detail(s,rid,aid,limit=20):
     if not a:raise ValueError("Asset outside scope")
     rows=[]
     for r in s.conn.execute("SELECT * FROM asset_annotation WHERE root_id=? AND asset_id=? ORDER BY rowid DESC LIMIT ?",(rid,aid,min(50,max(1,int(limit))))):
-        x=row_json(r);x["freshness"]="CURRENT" if a["status"]=="present" and a["sha256"]==r["sha256"] else "STALE";rows.append(x)
+        x=row_json(r);x["profile"]=stored_profile(s.conn,r["id"]);x["freshness"]="CURRENT" if a["status"]=="present" and a["sha256"]==r["sha256"] else "STALE";rows.append(x)
     from .functional_intelligence import asset_context
     return {"asset":dict(a),"annotations":rows,"functional_context":asset_context(s,rid,aid,limit)}
 def pending(s,rid,limit=20):
     rows=[]
     for r in s.conn.execute("SELECT x.*,a.path,a.sha256 AS current_hash,a.status AS asset_status FROM asset_annotation x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? AND x.state='PROPOSED' ORDER BY x.rowid DESC LIMIT ?",(rid,min(50,max(1,int(limit))))):
-        x=row_json(r);x["freshness"]="CURRENT" if x["sha256"]==x["current_hash"] and x["asset_status"]=="present" else "STALE";rows.append(x)
+        x=row_json(r);x["profile"]=stored_profile(s.conn,r["id"]);x["freshness"]="CURRENT" if x["sha256"]==x["current_hash"] and x["asset_status"]=="present" else "STALE";rows.append(x)
     return rows
 def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
     if not isinstance(query,str) or len(query)>300:raise ValueError("Invalid query")
     if not isinstance(category,str) or not isinstance(tag,str) or len(category)>100 or len(tag)>80:raise ValueError("Invalid filter")
-    words=list(dict.fromkeys(re.findall(r"[^\W_]+",query.casefold(),re.UNICODE)))[:12]
+    normalize=lambda v:unicodedata.normalize("NFKC",str(v or "")).casefold()
+    words=list(dict.fromkeys(re.findall(r"[^\W_]+",normalize(query),re.UNICODE)))[:12]
     limit=min(50,max(1,int(limit)))
     c=s.conn
     # Latest confirmed description for each asset; older versions remain in detail history.
@@ -108,10 +116,11 @@ def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
     else:ranked={}
     for r in c.execute(sql,(rid,)):
         x=row_json(r)
-        if category and x["category"].casefold()!=category.casefold():continue
-        if tag and tag.casefold() not in {v.casefold() for v in x["tags"]}:continue
-        if words and x["id"] not in ranked and not any(w in x["path"].casefold() for w in words):continue
-        candidates[x["asset_id"]]=(ranked.get(x["id"],100000),{"asset_id":x["asset_id"],"path":x["path"],"kind":x["kind"],"sha256":x["current_hash"],"annotation_sha256":x["sha256"],"category":x["category"],"summary":x["summary"],"tags":x["tags"],"aliases":x["aliases"],"confidence":x["confidence"],"limitations":x["limitations"],"freshness":"CURRENT" if x["asset_status"]=="present" and x["current_hash"]==x["sha256"] else "STALE","match_type":"SEMANTIC_METADATA","reviewed_at":x["reviewed_at"]})
+        pr=stored_profile(c,x["id"])
+        if category and normalize(category) not in {normalize(v) for v in [x["category"]]+pr.get("categories",[])}:continue
+        if tag and normalize(tag) not in {normalize(v) for v in x["tags"]+pr.get("tags",[])}:continue
+        if words and x["id"] not in ranked and not any(w in normalize(json.dumps([x["path"],x["summary"],x["tags"],x["aliases"],pr],ensure_ascii=False)) for w in words):continue
+        candidates[x["asset_id"]]=(ranked.get(x["id"],100000),{"asset_id":x["asset_id"],"path":x["path"],"kind":x["kind"],"sha256":x["current_hash"],"annotation_sha256":x["sha256"],"profile":pr,"category":x["category"],"summary":x["summary"],"tags":x["tags"],"aliases":x["aliases"],"confidence":x["confidence"],"limitations":x["limitations"],"freshness":"CURRENT" if x["asset_status"]=="present" and x["current_hash"]==x["sha256"] else "STALE","match_type":"SEMANTIC_METADATA","reviewed_at":x["reviewed_at"]})
     # Existing structural index and confirmed capability names provide fallback before enrichment.
     if words and not category and not tag:
         from .graph import search as symbol_search

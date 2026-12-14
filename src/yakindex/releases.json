@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a23",
+    "status": "candidate",
+    "added": [
+      "Canonical reviewed functional profiles and source anchors, distinct inventory/catalog/review denominators, scoped dependency and graph context, and evidence-based Project Brain recommendations."
+    ],
+    "fixed": [
+      "Do not infer full coverage from individual capability links or runtime verification from source review."
+    ],
+    "changed": [
+      "Additive schema migration; existing source history and permissions preserved."
+    ]
+  },
+  {
     "version": "0.1.0a22",
     "status": "candidate",
     "added": [

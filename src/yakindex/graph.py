@@ -138,7 +138,7 @@ def explore(s,rid,node_id=None,limit=100,view="code",depth=1,direction="both",ta
             d=json.loads(r["data"]);edges.append({**d,"id":"ast:"+str(r["ordinal"]),"source":r["source"],"target":r["target"],"relation":r["relation"]})
         for e in edges:
             for ident in (e["source"],e["target"]):
-                if ident not in nodes:nodes[ident]={"id":ident,"label":ident,"kind":"unresolved","source_file":None}
+                if ident not in nodes:nodes[ident]={"id":ident,"label":ident,"kind":"unresolved","source_file":None,"unresolved_reason":"UNKNOWN","resolution_candidates":["EXTERNAL_LIBRARY","DYNAMIC_CALL","MISSING_SYMBOL","PARSER_LIMITATION","RUNTIME_RESOLUTION","EXCLUDED_FILE"]}
     else:
         def link(a,b,rel,**extra):edges.append({"id":"semantic:"+a+":"+b+":"+rel,"source":a,"target":b,"relation":rel,"confidence":"RECORDED_MAPPING",**extra})
         for r in c.execute("SELECT * FROM component WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap)):
@@ -152,8 +152,49 @@ def explore(s,rid,node_id=None,limit=100,view="code",depth=1,direction="both",ta
         for r in c.execute("SELECT l.*,a.path,a.kind,a.status,a.sha256 AS current_hash FROM capability_asset l JOIN capability k ON k.id=l.capability_id JOIN asset a ON a.id=l.asset_id AND a.root_id=k.root_id WHERE k.root_id=? ORDER BY l.capability_id,l.asset_id LIMIT ?",(rid,cap)):
             ident="asset:"+r["asset_id"];nodes[ident]={"id":ident,"label":r["path"].rsplit("/",1)[-1],"kind":"file","asset_id":r["asset_id"],"source_file":r["path"],"language":language(r["path"])}
             link("capability:"+r["capability_id"],ident,"source_evidence",purpose=r["purpose"],freshness="CURRENT" if r["status"]=="present" and r["sha256"]==r["current_hash"] else "STALE")
+        from .functional_profiles import capability as profile
+        for row in c.execute("SELECT id,kind,payload,state FROM project_record WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap)):
+            r=json.loads(row["payload"]);ident="inventory:"+row["id"]
+            nodes[ident]={"id":ident,"label":r["name"],"kind":"service" if row["kind"]=="service" else "dependency","inventory_kind":row["kind"],"state":row["state"],"summary":r.get("annotation",{}).get("description")}
+            ann=r.get("annotation",{})
+            for cid in ann.get("capability_ids",[]):link("capability:"+cid,ident,"uses_service" if row["kind"]=="service" else "depends_on")
+            for other in ann.get("depends_on_ids",[]):link(ident,"inventory:"+other,"depends_on")
+            for aid in ann.get("asset_ids",[]):
+                asset=c.execute("SELECT path FROM asset WHERE root_id=? AND id=?",(rid,aid)).fetchone()
+                if asset:
+                    file_id="asset:"+aid;nodes.setdefault(file_id,{"id":file_id,"label":asset["path"],"kind":"file","asset_id":aid,"source_file":asset["path"]})
+                    link(ident,file_id,"source_evidence")
+            for obs in r.get("observations",[])[:30]:
+                asset=c.execute("SELECT id,path,sha256,status FROM asset WHERE root_id=? AND path=?",(rid,obs["path"])).fetchone()
+                if asset:
+                    file_id="asset:"+asset["id"];nodes.setdefault(file_id,{"id":file_id,"label":asset["path"],"kind":"file","asset_id":asset["id"],"source_file":asset["path"]})
+                    link(ident,file_id,"source_evidence",freshness="CURRENT" if asset["status"]=="present" and asset["sha256"]==obs["sha256"] else "STALE")
+        for ident in list(nodes):
+            if not ident.startswith("capability:"):continue
+            cid=ident.split(":",1)[1];pr=profile(c,rid,cid)
+            if pr.get("state")!="CURRENT":continue
+            for field,rel,prefix in (("related_capability_ids","related_capability","capability:"),("dependency_ids","depends_on","inventory:"),("service_ids","uses_service","inventory:")):
+                for target in pr.get(field) or []:link(ident,prefix+target,rel)
+            for sid in pr.get("symbol_ids") or []:
+                symbol=c.execute("SELECT id,label,asset_id,source_file FROM graph_node WHERE root_id=? AND id=?",(rid,sid)).fetchone()
+                if symbol:
+                    symbol_id="symbol:"+sid;nodes[symbol_id]={**dict(symbol),"id":symbol_id,"kind":"symbol"}
+                    link(ident,symbol_id,"implements")
+        for row in c.execute("SELECT id,title,state FROM future_feature WHERE root_id=? ORDER BY number LIMIT ?",(rid,cap)):
+            ident="feature:"+row["id"];nodes[ident]={"id":ident,"label":row["title"],"kind":"feature","state":row["state"]}
+            for f in c.execute("SELECT kind,target_id FROM future_feature_link WHERE feature_id=? AND kind IN ('ASSET','CAPABILITY')",(row["id"],)):
+                link(ident,("asset:" if f["kind"]=="ASSET" else "capability:")+f["target_id"],"related_feature")
+        # Test coverage edges require actual local evidence, never an external claim.
+        for row in c.execute("""SELECT e.id,e.check_name,e.result,e.artifact_sha256,v.capability_id FROM evidence e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? AND e.trust='LOCAL_CHECK' AND e.artifact_sha256 IS NOT NULL ORDER BY e.rowid DESC LIMIT ?""",(rid,cap)):
+            eid="evidence:"+row["id"];nodes[eid]={"id":eid,"label":row["check_name"],"kind":"evidence","result":row["result"],"artifact_sha256":row["artifact_sha256"]}
+            link(eid,"capability:"+row["capability_id"],"test_coverage",confidence="RECORDED_LOCAL_CHECK",historical=True)
+        # Typed edge labels preserve the original Graphify relationship.
         cut=len(nodes)>=cap or len(edges)>=cap
     edges=[e for e in edges if e["source"] in nodes and e["target"] in nodes]
+    edges=list({e["id"]:e for e in edges}.values())
+    for e in edges:
+        r=e["relation"].lower()
+        e["relation_type"]={"imports":"IMPORTS","import":"IMPORTS","calls":"CALLS","call":"CALLS","inherits":"INHERITS","implements":"IMPLEMENTS","contains":"CONTAINS","depends_on":"DEPENDS_ON","source_evidence":"SOURCE_EVIDENCE","uses_service":"USES_SERVICE","uses_configuration":"USES_CONFIGURATION","reads":"READS","writes":"WRITES","routes_to":"ROUTES_TO","related_feature":"RELATED_FEATURE","related_capability":"RELATED_CAPABILITY","test_coverage":"TEST_COVERAGE"}.get(r,"OTHER_STATIC_RELATION")
     relations=sorted({e["relation"] for e in edges});total_nodes=len(nodes);total_edges=len(edges)
     if relation:edges=[e for e in edges if e["relation"]==relation]
     adj=defaultdict(list)

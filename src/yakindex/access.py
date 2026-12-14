@@ -170,6 +170,8 @@ class Access:
                 elif op=="capabilities_list":result=semantics.capabilities(svc,rid)
                 elif op=="capability_get":
                     result=semantics.capability(svc,rid,args["capability_id"]);result["ledger"]=ledger.history(svc,rid,args["capability_id"])
+                    from .functional_intelligence import capability_context
+                    result["functional_context"]=capability_context(svc,rid,args["capability_id"])
                 elif op=="checkpoints_list":result=recovery.list_checkpoints(svc,rid,args.get("limit",100))
                 elif op=="checkpoint_create":result=recovery.create(svc,rid,args["label"],args.get("asset_ids"))
                 elif op=="checkpoint_pin":

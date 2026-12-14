@@ -132,7 +132,12 @@ def connect(db):
             c.execute("CREATE TABLE feature_reconciliation(feature_id TEXT PRIMARY KEY REFERENCES future_feature(id),root_id TEXT NOT NULL REFERENCES root(id),basis INTEGER NOT NULL,digest TEXT NOT NULL,payload TEXT NOT NULL)")
             c.execute("PRAGMA user_version=19")
             version=19
-        if version!=19:
+        if version==19:
+            from .functional_profiles import SCHEMA as PROFILE_SCHEMA
+            for statement in PROFILE_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=20")
+            version=20
+        if version!=20:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

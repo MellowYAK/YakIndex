@@ -369,7 +369,7 @@ def put(s,rid,record,expected_fingerprint=None):
     if not isinstance(data,dict):raise ValueError("Invalid annotation")
     clean={}
     for k,v in data.items():
-        if k in {"description","role","publisher","license","lifecycle","installation_path","package_manager","system_requirements","permissions","install_instructions","update_instructions","remove_instructions","restore_instructions","known_limitations","product_version","required_version","installed_version","version_role","build_state","publication_state","installation_state"}:
+        if k in {"description","role","publisher","license","lifecycle","installation_path","package_manager","system_requirements","permissions","install_instructions","update_instructions","remove_instructions","restore_instructions","known_limitations","os","compatible_version","active_version","verification_note","product_version","required_version","installed_version","version_role","build_state","publication_state","installation_state"}:
             clean[k]=safe_text(v)
         elif k=="dependency_class":
             if v not in CLASSES:raise ValueError("Invalid dependency class")
@@ -378,7 +378,7 @@ def put(s,rid,record,expected_fingerprint=None):
             u=urlsplit(safe_text(v)); 
             if u.scheme!="https" or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError("Only public HTTPS URLs without credentials or query strings")
             clean[k]=v
-        elif k in {"depends_on_ids","capability_ids","config_names","install_argv","start_argv","stop_argv","healthcheck_argv","ports"}:
+        elif k in {"depends_on_ids","capability_ids","tags","asset_ids","symbol_ids","config_names","install_argv","start_argv","stop_argv","healthcheck_argv","ports"}:
             if not isinstance(v,list) or len(v)>100:raise ValueError("Invalid list")
             clean[k]=[safe_text(x,500) for x in v]
             if k=="config_names" and not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}",x) for x in v):raise ValueError("Configuration names only, never values")
@@ -393,6 +393,9 @@ def put(s,rid,record,expected_fingerprint=None):
             if not c.execute("SELECT 1 FROM project_record WHERE root_id=? AND id=? AND state='CURRENT'",(rid,target)).fetchone():raise ValueError("Dependency outside current scope")
         for target in clean.get("capability_ids",[]):
             if not c.execute("SELECT 1 FROM capability WHERE root_id=? AND id=?",(rid,target)).fetchone():raise ValueError("Capability outside current scope")
+        for key2,table in (("asset_ids","asset"),("symbol_ids","graph_node")):
+            for target in clean.get(key2,[]):
+                if not c.execute("SELECT 1 FROM "+table+" WHERE root_id=? AND id=?",(rid,target)).fetchone():raise ValueError("Reference outside current scope")
         previous=c.execute("SELECT data FROM project_record_annotation WHERE root_id=? AND id=?",(rid,key)).fetchone()
         if previous:clean={**json.loads(previous["data"]),**clean}
         clean["assertion"]="AGENT_RECORDED_NOT_RUNTIME_VERIFIED"
@@ -430,7 +433,12 @@ def manifest(s,rid,limit=500):
         cls=sorted({x.get("dependency_class") for x in obs if x.get("dependency_class")} | ({a["dependency_class"]} if a.get("dependency_class") else set()))
         if r["kind"] not in {"version","configuration"} and state in {"NOT_OBSERVED","VERSION_MISMATCH","CONFLICTING_EXACT_REQUIREMENTS","LOCK_VERSION_DIFFERS","INSTALLED_UNCHECKED"}:gaps.append({"record_id":r["id"],"kind":state.lower()})
         official=("https://pypi.org/project/"+r["name"]+"/" if r["ecosystem"]=="python" and r["kind"]=="dependency" else "https://www.npmjs.com/package/"+r["name"] if r["ecosystem"]=="npm" and r["kind"]=="dependency" else None)
-        entries.append({**r,"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"depends_on_ids":sorted(deps)})
+        observed_active=sorted({x["active_version"] for x in obs if x.get("active_version")})
+        anchors=[]
+        for o in r["observations"]:
+            asset=c.execute("SELECT id,sha256,status FROM asset WHERE root_id=? AND path=?",(rid,o["path"])).fetchone()
+            anchors.append({"path":o["path"],"sha256":o["sha256"],"asset_id":asset["id"] if asset else None,"freshness":"CURRENT" if asset and asset["status"]=="present" and asset["sha256"]==o["sha256"] else "UNCONFIRMED"})
+        entries.append({**r,"source_anchors":anchors,"active_versions":observed_active,"compatibility":"UNKNOWN","runtime_verification":"NOT_OBSERVED","external_claims":{k:a[k] for k in ("installed_version","active_version","compatible_version","verification_note") if k in a},"metadata":{k:a.get(k) for k in ("role","description","tags","license","os","installation_path","install_instructions","update_instructions","remove_instructions","restore_instructions","capability_ids","asset_ids","symbol_ids")},"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"depends_on_ids":sorted(deps)})
     order=[];pending={k:set(v) for k,v in edges.items()}
     while pending:
         ready=sorted(k for k,v in pending.items() if not v)

@@ -173,7 +173,7 @@ def _text(obj,k,maxlen):
     return value.strip()
 
 def _validate(s,rid,batch,payload):
-    allowed={"component","responsibility","name","behavior","expected","confidence","unknowns","links","parent_id"}
+    allowed={"component","responsibility","name","behavior","expected","confidence","unknowns","links","parent_id","profile"}
     if not isinstance(payload,dict) or set(payload)-allowed or len(_json(payload))>48000:raise ValueError("Invalid proposal fields or size")
     for k,n in (("component",100),("responsibility",1000),("name",160),("behavior",4000),("expected",2000),("confidence",20),("unknowns",2000)):_text(payload,k,n)
     if payload["confidence"] not in {"LOW","MEDIUM","HIGH"}:raise ValueError("Invalid confidence")
@@ -189,6 +189,8 @@ def _validate(s,rid,batch,payload):
         if type(link["start"]) is not int or type(link["end"]) is not int:raise ValueError("Invalid source range")
         evidence=s.file_read(rid,aid,link["start"],link["end"])
         if evidence["sha256"]!=link["sha256"] or evidence["end"]!=link["end"] or not evidence["text"]:raise ValueError("Stale or invalid source range")
+    from .functional_profiles import validate
+    validate(s.conn,rid,payload.get("profile"),seen)
     parent=payload.get("parent_id")
     if parent and not s.conn.execute("SELECT 1 FROM capability WHERE root_id=? AND id=?",(rid,parent)).fetchone():raise ValueError("Parent outside root")
 
@@ -237,6 +239,8 @@ def review(s,rid,pid,decision,actor):
             else:c.execute("INSERT INTO capability VALUES(?,?,?,?,?,?,?,?)",(capid,rid,cid,data.get("parent_id"),data["name"],data["behavior"],data["expected"],"CONFIRMED"))
             for link in data["links"]:
                 c.execute("INSERT INTO capability_asset VALUES(?,?,?,?,?) ON CONFLICT(capability_id,asset_id) DO UPDATE SET sha256=excluded.sha256,purpose=excluded.purpose,evidence=excluded.evidence",(capid,link["asset_id"],link["sha256"],link["purpose"],_json(link)))
+            from .functional_profiles import record
+            record(c,rid,capid,pid,b["basis"],data)
         state="CONFIRMED" if decision=="CONFIRM" else "REJECTED"
         c.execute("UPDATE proposal SET state=?,reviewer=?,reviewed_at=? WHERE id=?",(state,actor,now(),pid))
         if not c.execute("SELECT 1 FROM proposal WHERE batch_id=? AND state='PROPOSED'",(b["id"],)).fetchone():c.execute("UPDATE analysis_batch SET state='COMPLETE' WHERE id=?",(b["id"],))
@@ -263,10 +267,13 @@ def invalidate(c,rid,rev):
     c.execute("UPDATE proposal SET state='STALE' WHERE root_id=? AND state='PROPOSED' AND batch_id IN (SELECT id FROM analysis_batch WHERE state='STALE')",(rid,))
 
 def capabilities(s,rid):
-    return [dict(r) for r in s.conn.execute("SELECT cap.*,co.name AS component FROM capability cap JOIN component co ON co.id=cap.component_id WHERE cap.root_id=? ORDER BY cap.name",(rid,))]
+    from .functional_profiles import capability as profile
+    return [{**dict(r),"profile":profile(s.conn,rid,r["id"])} for r in s.conn.execute("SELECT cap.*,co.name AS component FROM capability cap JOIN component co ON co.id=cap.component_id WHERE cap.root_id=? ORDER BY cap.name",(rid,))]
 
 def capability(s,rid,capid):
     cap=next((x for x in capabilities(s,rid) if x["id"]==capid),None)
     if not cap:raise ValueError("Capability outside scope")
     cap["links"]=[dict(r) for r in s.conn.execute("SELECT * FROM capability_asset WHERE capability_id=?",(capid,))]
+    from .functional_profiles import capability as profile
+    cap["profile"]=profile(s.conn,rid,capid)
     return cap

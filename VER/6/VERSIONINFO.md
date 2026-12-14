@@ -56,3 +56,8 @@ Exact local changes were preserved at GitHub commit 0c1428bf410506579b04a7991d41
 - Multi-language Tree-sitter syntax adapters reuse installed grammars; Python AST retained. Parser versions are part of cache identity. No unsupported syntax or ambiguous declaration is certified.
 - Fenced work continuation, current coverage and path freshness, related feature context and local diagnostics configured independently of knowledge retention.
 - Build/installation/active source identity recorded separately; customer acceptance pending.
+
+## a23 Functional Intelligence
+
+- Canonical functional profiles, coverage audit, dependency and graph navigation, recommendation context.
+- Runtime verification remains separate; no automatic approval. Build, activation and customer acceptance recorded independently.

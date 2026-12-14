@@ -253,7 +253,18 @@ def code_candidates(s,rid,query,limit):
     return sorted(hits,key=lambda x:(-x["score"],x["label"]))[:limit]
 def suggest(s,rid,query="",limit=10):
     s.root(rid);limit=min(50,max(1,int(limit)))
-    return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":roadmap(s,rid,limit),"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
+    from .functional_intelligence import report
+    gaps=report(s,rid,limit)
+    plan=roadmap(s,rid,limit)
+    suggestions=[]
+    for f in plan["items"]:
+        if f["state"] in {"REJECTED","MERGED"}:continue
+        st=f["implementation"]
+        if f["state"]=="IMPLEMENTED" and st["evidence_state"]!="REVIEW_REQUIRED":continue
+        suggestions.append({"feature_id":f["id"],"title":f["title"],"priority":f["priority"],"state":f["state"],"open_requirements":[r for r in st["requirements"] if r["implementation"]=="OPEN"],"blockers":st["blocked_by"],"evidence_state":st["evidence_state"],"next_action":"REVIEW_DEPENDENCIES" if st["blocked_by"] else "REVIEW_SOURCE_EVIDENCE"})
+    rank={"P0":0,"P1":1,"P2":2,"P3":3}
+    suggestions.sort(key=lambda x:(bool(x["blockers"]),rank.get(x["priority"],4),x["feature_id"]))
+    return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":plan,"recommendations":suggestions[:limit],"coverage_gaps":gaps["gaps"],"rejected_ideas_are_not_recommended":True,"automatic_development":False,"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
 
 def import_ideas(s,rid,items,source_ref="",actor="external-client"):
     """Explicit extracted ideas only; duplicate review is preserved per item."""
