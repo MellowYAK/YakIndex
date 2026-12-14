@@ -5,11 +5,14 @@
     "added": [
       "Structured project-scoped request lifecycle metadata and correlation IDs.",
       "Registered tool discovery, contract fingerprint, role-scoped compatibility gateway.",
-      "Open semantic batches, stale capabilities and next-action guidance in work audit."
+      "Open semantic batches, stale capabilities and next-action guidance in work audit.",
+      "Project Brain future features: preserve original ideas, optional specifications, requirements, priorities, decisions, source links, dependencies, history and duplicate merges in the central SQLite database.",
+      "Twelve scoped feature operations exposed through MCP, CLI and the Functionality screen, plus local suggestion context and a dependency-aware roadmap."
     ],
     "fixed": [],
     "changed": [
-      "New audit panel strings localized in English, Hebrew and Russian. Full native localization and subsequent roadmap stages remain pending."
+      "New audit panel strings localized in English, Hebrew and Russian. Full native localization and subsequent roadmap stages remain pending.",
+      "Image references link indexed assets; standalone image uploads and document import automation are not included. Current source matches are not runtime proof."
     ]
   },
   {
