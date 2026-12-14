@@ -5,8 +5,8 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
-WRITE={"index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
+READ={"work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
     def __init__(self,db,roots,role="read"):
@@ -106,6 +106,10 @@ class Access:
                 elif op=="evidence_record":result=ledger.external_evidence(svc,rid,args["version_id"],args["check_name"],args["expected"],args["actual"],args.get("actor","external-client"))
                 elif op=="defect_record":result=ledger.defect_record(svc,rid,args["version_id"],args["evidence_id"],args["symptom"],args.get("root_cause"))
                 elif op=="repair_record":result=ledger.repair_record(svc,rid,args["defect_id"],args["version_id"],args["evidence_id"])
+                elif op in {"work_audit","work_prepare"}:
+                    from . import workflow
+                    result=workflow.audit(svc,rid,args.get("limit",4)) if op=="work_audit" else workflow.prepare(svc,rid,args.get("limit",4),args.get("request_key"))
+                    basis=semantics.revision(svc,rid)
                 elif op=="index_refresh":result=jobs.refresh(svc,rid,args.get("defer",False),args.get("job_id"),args.get("request_key"));basis=semantics.revision(svc,rid)
                 elif op=="job_status":result=jobs.status(svc,rid,args["job_id"])
                 elif op=="job_cancel":result=jobs.cancel(svc,rid,args["job_id"])

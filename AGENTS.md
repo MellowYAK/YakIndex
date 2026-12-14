@@ -9,3 +9,6 @@ Only change this repository. APC and MellowCodex are read-only references. Do no
 Before each task read the applicable stage and source/license decisions. Validate each slice, remove replaced code within scope, refresh YakIndex's own map, and update VER before dependent stages. Keep the user's original final acceptance criteria unchanged.
 
 Use integration/AGENT_INSTRUCTIONS.md for the universal YakIndex workflow, including for this repository.
+
+
+Use work_prepare for local-heavy processing and work_audit before handoff. The developer/local model supplies semantic names, descriptions, tags and functional links; if missing, an authorized external brain resumes only the outstanding semantic work. Never repeat unchanged work or claim coverage without evidence.

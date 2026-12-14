@@ -2,6 +2,10 @@
 
 Copy this document into project instructions, AGENTS.md, or the first chat message. It is independent of the AI provider and operating system. Instructions alone cannot connect an MCP server or grant filesystem access.
 
+## Local-heavy / semantic-only handoff
+
+Use work_prepare (CLI: yakindex call work_prepare --root ROOT_ID) to perform local SHA-256 reconciliation, dependency inventory and graph extraction before requesting model work. It returns a compact gap audit, not the entire repository. A local developer or local model should submit semantic mappings and catalog metadata as part of its task. If missing, any authorized external brain can resume from the same canonical queue: review existing proposals first, then use bounded analysis_plan/analysis_next and catalog_plan, read only necessary hash-bound ranges, and submit capability names, behavior, logical links, categories, summaries, tags and aliases (first alias can be a human-readable search title). Use existing mappings for unchanged hashes. The server validates and stores proposals; authorized review and per-file coverage remain explicit. Use work_audit at handoff to check remaining gaps and technical uncertainty. Do not equate a complete scan with complete semantics or runtime tests. No internal model runner, automatic AI calls or automatic approval. A read/write client may prepare and submit; an owner-authorized full management client may review and record coverage. Restore still requires explicit confirmation.
+
 Before work:
 1. Discover connected YakIndex tools (yakindex_ prefix) and call yakindex_usage. Otherwise use an authorized terminal and the installed yakindex CLI. If neither is available, report the missing connection. Never invent tool results.
 2. List registered projects and match the exact authorized project root. Do not guess root IDs. If not registered, ask the local owner to register the root using yakindex init or the GUI. Never register an unrelated directory.

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.0a17",
+    "status": "preview",
+    "added": [
+      "Compact work_prepare and work_audit shared operations for local-heavy processing and semantic fallback."
+    ],
+    "fixed": [],
+    "changed": [
+      "Agent workflow explicitly separates technical processing, semantic submissions and authorized verification."
+    ]
+  },
+  {
     "version": "0.1.0a16",
     "status": "preview",
     "fixed": [

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yakindex"
-version = "0.1.0a16"
+version = "0.1.0a17"
 requires-python = "==3.12.*"
 dependencies = ["graphifyy==0.9.129", "mcp==2.3.0", "fastapi==0.168.0", "uvicorn==0.56.0", "watchdog==6.0.0"]
 description = "Local-first project intelligence"

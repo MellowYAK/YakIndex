@@ -2,6 +2,11 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a17 ? preview
+
+- Local-heavy work preparation and compact semantic gap audit, shared by CLI, MCP and API.
+- Explicit local developer / external brain fallback and verification workflow.
+
 ## 0.1.0a16 ? preview
 
 - Default new authenticated MCP setups to read + write. Preserve existing saved roles and explicit read-only choices.

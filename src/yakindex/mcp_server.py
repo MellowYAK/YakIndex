@@ -75,6 +75,14 @@ def build(access):
     @m.tool()
     def yakindex_capability_get(root_id:str,capability_id:str)->dict:return access.call("capability_get",root_id,capability_id=capability_id)
     @m.tool()
+    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None)->dict:
+        """Run local incremental scan, dependency extraction and graph, then return only compact semantic gaps. Write role required."""
+        return access.call("work_prepare",root_id,limit=limit,request_key=request_key)
+    @m.tool()
+    def yakindex_work_audit(root_id:str,limit:int=4)->dict:
+        """Read compact current-index coverage, pending reviews and technical uncertainty without rescanning or model calls."""
+        return access.call("work_audit",root_id,limit=limit)
+    @m.tool()
     def yakindex_index_refresh(root_id:str,defer:bool=False,job_id:str|None=None,request_key:str|None=None)->dict:
         """Refresh the derived index of a granted project. Requires write or review role; does not modify source files."""
         return access.call("index_refresh",root_id,defer=defer,job_id=job_id,request_key=request_key)
