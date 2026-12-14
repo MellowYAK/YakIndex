@@ -5,15 +5,39 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+READ={"request_audit","work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
 OWNER={"retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
-    def __init__(self,db,roots,role="read"):
+    def __init__(self,db,roots,role="read",channel="local"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
-        self.db=db;self.roots=frozenset(roots);self.role=role
+        self.db=db;self.roots=frozenset(roots);self.role=role;self.channel=channel if channel in {"local","api","mcp","stdio","cli"} else "local"
     def call(self,op,rid=None,**args):
+        from . import request_audit as audit
+        # Unknown and out-of-scope inputs are never persisted as arbitrary text.
+        known=op if op in READ|WRITE|REVIEW|OWNER else "unknown"
+        scoped=None
+        if isinstance(rid,str) and audit.identifier(rid) and (rid in self.roots or self.role=="owner"):
+            from .storage import connect
+            c=connect(self.db)
+            try:
+                if c.execute("SELECT 1 FROM root WHERE id=?",(rid,)).fetchone():scoped=rid
+            finally:c.close()
+        ident,start=audit.begin(self.db,known,scoped,self.role,self.channel)
+        failed=False
+        try:result=self._call(op,rid,**args)
+        except Exception:
+            failed=True
+            result={"schema_version":"1.0","project_id":None,"basis_revision":None,"status":"error","data":None,"evidence_refs":[],"next_cursor":None,"warnings":[],"errors":["INTERNAL_ERROR"]}
+        result["request_id"]=ident
+        result["error_code"]="INTERNAL_ERROR" if failed else audit.code_for(result)
+        try:audit.finish(self.db,ident,start,result,failed)
+        except Exception:
+            # Preserve the STARTED row and report incomplete audit; never replay a mutation.
+            result.setdefault("warnings",[]).append("AUDIT_COMPLETION_UNCONFIRMED")
+        return result
+    def _call(self,op,rid=None,**args):
         if op in OWNER:
             req=uid();svc=None
             try:
@@ -53,7 +77,10 @@ class Access:
             else:
                 if not rid or (rid not in self.roots and self.role!="owner"):raise ValueError("Root outside granted scope")
                 project=svc.root(rid)["project_id"];basis=semantics.revision(svc,rid)
-                if op=="project_status":
+                if op=="request_audit":
+                    from .request_audit import listing
+                    result=listing(svc,rid,args.get("limit",50),args.get("offset",0))
+                elif op=="project_status":
                     result={**svc.status(rid),"graph":graph.status(svc.conn,rid),"semantic":dict(svc.conn.execute("SELECT semantic_state,count(*) FROM capability WHERE root_id=? GROUP BY semantic_state",(rid,)).fetchall())}
                 elif op in {"inventory_list","inventory_history","installation_manifest","inventory_put"}:
                     from . import project_inventory as inv
