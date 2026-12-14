@@ -83,15 +83,11 @@ def create_app(db,token,port=8765,ui_dir=None):
         return JSONResponse(result,200 if result["status"]=="ok" else 400)
     @app.post("/api/v1/index/start")
     def start_index(body:dict):
-        from . import jobs
         rid=body.get("root_id");jid=body.get("job_id");request_key=body.get("request_key")
-        svc=Service(db)
-        try:
-            if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
-            svc.root(rid)
-            return jobs.status(svc,rid,jid) if jid else jobs.enqueue(svc,rid,request_key)
-        except (ValueError,KeyError,OSError) as exc:raise HTTPException(400,str(exc))
-        finally:svc.close()
+        if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
+        result=access.call("job_status",rid,job_id=jid) if jid else access.call("index_refresh",rid,defer=True,request_key=request_key)
+        if result["status"]!="ok":return JSONResponse(result,400)
+        return {**result["data"],"request_id":result["request_id"]}
     @app.post("/api/v1/register")
     def register(body:dict):
         svc=Service(db)
