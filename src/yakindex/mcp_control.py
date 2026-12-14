@@ -93,6 +93,8 @@ def start(db):
     from .lifecycle import ensure_open
     ensure_open(db)
     logs=db.parent/'logs';logs.mkdir(parents=True,exist_ok=True);instance=secrets.token_hex(16)
+    from .diagnostic_logs import rotate_before_start
+    rotate_before_start(logs/'mcp.log')
     with (logs/'mcp.log').open('ab') as log:
         p=subprocess.Popen([sys.executable,'-m','yakindex.mcp_control','serve','--db',str(db)],env=dict(os.environ,YAKINDEX_MCP_INSTANCE=instance),stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
     for _ in range(150):

@@ -101,6 +101,8 @@ def main():
         logs=db.parent/"logs";logs.mkdir(exist_ok=True)
         instance=secrets.token_hex(16)
         env=dict(os.environ,YAKINDEX_START_INSTANCE=instance)
+        from .diagnostic_logs import rotate_before_start
+        rotate_before_start(logs/'server.log')
         with (logs/"server.log").open("ab") as log:
             child=subprocess.Popen([sys.executable,"-m","yakindex.launcher","serve","--db",str(db),"--port",str(a.port)],
                                    env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),start_new_session=os.name!="nt")

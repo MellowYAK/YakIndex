@@ -38,7 +38,13 @@ def candidates(c,rid,query,limit=10):
         d=dict(r)
         score=max(similarity(query,d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision"))
         if any(q in normalize(d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision")):score=max(score,.9)
-        if score>0:found.append({k:d[k] for k in ("id","number","title","original","state","priority")}|{"score":round(score,3)})
+        context_score=0.0
+        for link in c.execute("""SELECT cap.name,cap.behavior FROM future_feature_link l JOIN capability cap ON cap.id=l.target_id AND cap.root_id=? WHERE l.feature_id=? AND l.kind='CAPABILITY' AND cap.semantic_state='CONFIRMED'""",(rid,d["id"])):
+            context_score=max(context_score,similarity(query,link["name"]),similarity(query,link["behavior"]))
+        for link in c.execute("""SELECT a.path,x.summary FROM future_feature_link l JOIN asset a ON a.id=l.target_id AND a.root_id=? AND a.status='present' AND a.sha256=l.sha256 LEFT JOIN asset_annotation x ON x.root_id=a.root_id AND x.asset_id=a.id AND x.sha256=a.sha256 AND x.state='CONFIRMED' WHERE l.feature_id=? AND l.kind='ASSET'""",(rid,d["id"])):
+            context_score=max(context_score,similarity(query,link["path"]),similarity(query,link["summary"] or ""))
+        score=max(score,context_score*.8)
+        if score>0:found.append({k:d[k] for k in ("id","number","title","original","state","priority")}|{"score":round(score,3),"indexed_context_score":round(context_score,3),"merge_requires_review":True})
     return sorted(found,key=lambda x:(-x["score"],x["number"]))[:limit]
 def create(s,rid,original,title=None,source="USER",source_ref="",priority="UNSPECIFIED",allow_duplicate=False,actor="external-client"):
     s.root(rid);original=text(original,True);title=text(title if title is not None else next(x.strip() for x in original.splitlines() if x.strip())[:240],True,240)
