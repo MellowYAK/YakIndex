@@ -1,0 +1,46 @@
+"""Structured operation audit. Never store request bodies, tokens, paths or source."""
+import time,uuid
+from .workspace import uid,now
+
+def identifier(value):
+    try:return str(uuid.UUID(value)) if isinstance(value,str) else None
+    except ValueError:return None
+
+def code_for(result):
+    if result.get("status")=="ok":return "OK"
+    errors=result.get("errors") or []
+    message=str(errors[0]) if errors else ""
+    if "outside scope" in message.lower() or "outside granted scope" in message.lower():return "SCOPE_DENIED"
+    if "outside granted role" in message.lower() or "OWNER_LOCAL_OPERATION_REQUIRED" in message:return "ROLE_DENIED"
+    if "stale" in message.lower():return "STALE_BASIS"
+    if "shutting down" in message.lower():return "SHUTTING_DOWN"
+    return "OPERATION_ERROR"
+
+def begin(db,op,rid,role,channel):
+    from .storage import connect
+    ident=uid();start=time.monotonic()
+    c=connect(db)
+    try:
+        with c:c.execute("INSERT INTO request_audit(id,root_id,operation,role,channel,started_at,state) VALUES(?,?,?,?,?,?,'STARTED')",
+                         (ident,rid,op,role,channel,now()))
+    finally:c.close()
+    return ident,start
+
+def finish(db,ident,start,result,failed=False):
+    from .storage import connect
+    data=result.get("data")
+    data=data if isinstance(data,dict) else {}
+    job=identifier(data.get("job_id")) or (identifier(data.get("id")) if data.get("state") in {"QUEUED","RUNNING","COMPLETE","PARTIAL","FAILED","CANCELLED","UNCONFIRMED"} else None)
+    batch=identifier(data.get("batch_id"))
+    c=connect(db)
+    try:
+        with c:c.execute("UPDATE request_audit SET finished_at=?,duration_ms=?,state=?,error_code=?,basis_revision=?,job_id=?,batch_id=? WHERE id=?",
+            (now(),round((time.monotonic()-start)*1000), "ERROR" if failed or result.get("status")!="ok" else "COMPLETE",
+             "INTERNAL_ERROR" if failed else code_for(result),result.get("basis_revision"),job,batch,ident))
+    finally:c.close()
+
+def listing(s,rid,limit=50,offset=0):
+    s.root(rid)
+    limit=min(200,max(1,int(limit)));offset=max(0,int(offset))
+    rows=[dict(r) for r in s.conn.execute("SELECT * FROM request_audit WHERE root_id=? ORDER BY rowid DESC LIMIT ? OFFSET ?",(rid,limit+1,offset))]
+    return {"items":rows[:limit],"next_cursor":offset+limit if len(rows)>limit else None,"scope":"AUTHORIZED_ROOT_ONLY","payloads_stored":False}
