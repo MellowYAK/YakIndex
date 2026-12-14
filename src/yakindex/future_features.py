@@ -70,7 +70,7 @@ def _version(s,rid,vid):
     return ledger._version(s,rid,vid)
 def status(s,rid,fid):
     f=row(s.conn,rid,fid);links=[];done=set();verified=set();stale=False
-    raw=[dict(l) for l in s.conn.execute("SELECT * FROM future_feature_link WHERE feature_id=? ORDER BY rowid",(fid,))]
+    raw=[dict(l) for l in s.conn.execute("SELECT * FROM future_feature_link WHERE feature_id=? ORDER BY created_at,rowid",(fid,))]
     def key(d):
         target=d["target_id"]
         if d["kind"]=="VERSION":target=_version(s,rid,target)["capability_id"]
@@ -98,12 +98,22 @@ def status(s,rid,fid):
         if active and not current and kind!="IMAGE":stale=True
     reqs=[{**r,"implementation":"SOURCE_LINKED" if r["id"] in done else "OPEN","verification":"VERIFIED" if r["id"] in verified else "NOT_VERIFIED"} for r in f["requirements"]]
     deps=[dict(r) for r in s.conn.execute("SELECT d.depends_on AS id,f.title,f.state FROM future_feature_dependency d JOIN future_feature f ON f.id=d.depends_on WHERE d.feature_id=? ORDER BY f.number",(fid,))]
-    blocked=[x for x in deps if x["state"]!="IMPLEMENTED"]
+    blocked=[]
+    for dep in deps:
+        if dep["state"]!="IMPLEMENTED":
+            blocked.append(dep);continue
+        version_ids=[r[0] for r in s.conn.execute("SELECT target_id FROM future_feature_link WHERE feature_id=? AND kind='VERSION'",(dep["id"],))]
+        if not any(ledger.current(s,rid,vid) and ledger._state(s.conn,vid)["implementation"]=="IMPLEMENTED" for vid in version_ids):
+            blocked.append({**dep,"reason":"DEPENDENCY_SOURCE_REVIEW_REQUIRED"})
     has_version=any(x["kind"]=="VERSION" and not x["historical"] and x["current"] and x["axes"]["implementation"]=="IMPLEMENTED" for x in links)
     evidence_state="REVIEW_REQUIRED" if stale else "SOURCE_LINKED" if has_version else "UNCONFIRMED"
     if reqs and 0<len(done)<len(reqs) and not stale:evidence_state="PARTIAL_SOURCE_LINKED"
     if f["state"]=="IMPLEMENTED" and (not has_version or len(done)<len(reqs) or blocked):evidence_state="REVIEW_REQUIRED"
+    active_versions=[x for x in links if x["kind"]=="VERSION" and not x["historical"]]
+    linked_versions_verified=bool(active_versions and all(x["current"] and x["axes"]["verification"]=="VERIFIED" for x in active_versions))
     return {"feature_id":fid,"state":f["state"],"evidence_state":evidence_state,"requirements":reqs,
+            "linked_versions_verified":linked_versions_verified,
+            "linked_version_deployment":[{"version_id":x["target_id"],"deployment":x["axes"]["deployment"],"activation":x["axes"]["activation"],"acceptance":x["axes"]["acceptance"]} for x in active_versions],
             "requirements_total":len(reqs),"requirements_source_linked":len(done),"requirements_verified":len(verified),
             "links":links,"dependencies":deps,"blocked_by":blocked,"regression_review_required":stale,
             "runtime_verified":False,"note_code":"FEATURE_RUNTIME_REQUIRES_EXPLICIT_LEDGER_EVIDENCE"}
@@ -176,14 +186,18 @@ def merge(s,rid,source_id,target_id,source_revision,target_revision,reason,actor
         # Preserve originals and all links, requirements and decisions. Copy explicit references
         # to the target, keeping the source record as a permanent alias.
         reqs=target["requirements"]+source["requirements"]
-        for l in c.execute("SELECT kind,target_id,sha256,requirement_id,note FROM future_feature_link WHERE feature_id=?",(source_id,)).fetchall():
-            c.execute("INSERT OR IGNORE INTO future_feature_link VALUES(?,?,?,?,?,?,?,?)",(uid(),target_id,l["kind"],l["target_id"],l["sha256"],l["requirement_id"],l["note"],now()))
+        for l in c.execute("SELECT kind,target_id,sha256,requirement_id,note,created_at FROM future_feature_link WHERE feature_id=?",(source_id,)).fetchall():
+            c.execute("INSERT OR IGNORE INTO future_feature_link VALUES(?,?,?,?,?,?,?,?)",(uid(),target_id,l["kind"],l["target_id"],l["sha256"],l["requirement_id"],l["note"],l["created_at"]))
         edges=c.execute("SELECT feature_id,depends_on FROM future_feature_dependency WHERE feature_id=? OR depends_on=?",(source_id,source_id)).fetchall()
         for e in edges:
             a=target_id if e[0]==source_id else e[0];b=target_id if e[1]==source_id else e[1]
             if a==b:continue
             if _reachable(c,b,a):raise ValueError("FEATURE_MERGE_DEPENDENCY_CYCLE")
             c.execute("INSERT OR IGNORE INTO future_feature_dependency VALUES(?,?)",(a,b))
+        for dependent in {e[0] for e in edges if e[1]==source_id and e[0] not in {source_id,target_id}}:
+            d=row(c,rid,dependent);rev=d["revision"]+1
+            c.execute("UPDATE future_feature SET revision=?,updated_at=? WHERE id=?",(rev,now(),dependent))
+            event(c,rid,dependent,"DEPENDENCY_REDIRECTED",actor,rev,{"from":source_id,"to":target_id,"reason":reason})
         c.execute("DELETE FROM future_feature_dependency WHERE depends_on=?",(source_id,))
         c.execute("UPDATE future_feature SET state='MERGED',merged_into=?,revision=?,updated_at=? WHERE id=?",(target_id,source_revision+1,now(),source_id))
         c.execute("UPDATE future_feature SET requirements=?,revision=?,updated_at=? WHERE id=?",(js(reqs),target_revision+1,now(),target_id))
