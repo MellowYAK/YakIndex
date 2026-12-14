@@ -1,6 +1,6 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a18 (built and deployed Windows preview)
+Development version: 0.1.0a19 (candidate branch; acceptance and deployment pending)
 Active installed preview: 0.1.0a18, exact source 779dbc6fc71136e72d1fa400c0d563001440ab40; engine 8888 and MCP 2000 active; schema 13; existing grants unchanged.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
