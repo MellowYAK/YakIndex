@@ -63,6 +63,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: YakIndex-a14-candidate
-          path: ${{ runner.temp }}/yakindex-candidate/YakIndex-0.1.0a14-windows-linux.zip
+          name: YakIndex-candidate
+          path: ${{ runner.temp }}/yakindex-candidate/YakIndex-*-windows-linux.zip
           if-no-files-found: error
