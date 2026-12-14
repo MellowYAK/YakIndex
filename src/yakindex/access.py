@@ -7,7 +7,7 @@ DEFAULT_MCP_ROLE="write"
 
 READ={"request_audit","work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
-REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
+REVIEW={"analysis_batch_close","analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
 OWNER={"retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
@@ -135,6 +135,7 @@ class Access:
                 elif op=="catalog_review":result=catalog.review(svc,rid,args["annotation_ids"],args["decision"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_plan":result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                 elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"))
+                elif op=="analysis_batch_close":result=semantics.batch_close(svc,rid,args["batch_id"],args["reason"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"))
                 elif op=="analysis_review":result=semantics.review(svc,rid,args["proposal_id"],args["decision"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_list":
@@ -158,7 +159,7 @@ class Access:
                 elif op=="repair_record":result=ledger.repair_record(svc,rid,args["defect_id"],args["version_id"],args["evidence_id"])
                 elif op in {"work_audit","work_prepare"}:
                     from . import workflow
-                    result=workflow.audit(svc,rid,args.get("limit",4)) if op=="work_audit" else workflow.prepare(svc,rid,args.get("limit",4),args.get("request_key"))
+                    result=workflow.audit(svc,rid,args.get("limit",4)) if op=="work_audit" else workflow.prepare(svc,rid,args.get("limit",4),args.get("request_key"),args.get("defer",False),args.get("job_id"))
                     basis=semantics.revision(svc,rid)
                 elif op=="index_refresh":result=jobs.refresh(svc,rid,args.get("defer",False),args.get("job_id"),args.get("request_key"));basis=semantics.revision(svc,rid)
                 elif op=="job_status":result=jobs.status(svc,rid,args["job_id"])
