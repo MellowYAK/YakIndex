@@ -7,7 +7,9 @@ Product releases and intermediate development checkpoints. Actual installation d
 - Registered MCP tool manifest and contract fingerprint, client-reported mismatch detection and scoped compatibility gateway.
 - Structured request correlation, timestamps, result codes, job/batch links and localized project audit panel.
 - Work audit exposes open batches, stale capabilities, coverage counts and next-action guidance.
-- Does not claim historical audit reconstruction, full native localization or full semantic lifecycle completion.
+- Project Brain: persistent future ideas, requirements, decisions, duplicate review/merge, code and version links, dependency roadmap, history, and source-evidence reconciliation via 12 scoped MCP operations and the Functionality UI.
+- No automatic development from a saved idea, no inferred runtime verification. Image links reference indexed assets. Automated document import and complete native localization remain pending.
+- Does not claim historical audit reconstruction or full semantic lifecycle completion.
 
 ## 0.1.0a19 - candidate (acceptance pending)
 
