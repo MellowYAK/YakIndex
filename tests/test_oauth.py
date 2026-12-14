@@ -1,0 +1,74 @@
+import asyncio,json,tempfile,unittest
+from pathlib import Path
+from urllib.parse import urlencode,urlsplit,parse_qs
+from yakindex.oauth import OAuth,pkce,Store,origin
+
+class OAuthTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.db=Path(self.tmp.name)/"index.sqlite3"
+        self.config={"port":2000,"token":"x"*48,"roots":["one"],"role":"read","public_origin":"https://mcp.example.test"}
+        async def downstream(scope,receive,send):
+            self.assertEqual(dict(scope["headers"])[b"host"],b"127.0.0.1:2000")
+            self.assertNotIn(b"authorization",dict(scope["headers"]))
+            await send({"type":"http.response.start","status":200,"headers":[]})
+            await send({"type":"http.response.body","body":b"tool result"})
+        self.app=OAuth(downstream,self.db,self.config)
+    def tearDown(self):self.tmp.cleanup()
+    def request(self,path,method="GET",data=None,token=None,host="mcp.example.test",origin_header=None,form=False):
+        url=urlsplit(path);headers=[(b"host",host.encode())]
+        if origin_header:headers.append((b"origin",origin_header.encode()))
+        if token:headers.append((b"authorization",("Bearer "+token).encode()))
+        raw=b""
+        if data is not None:
+            headers.append((b"content-type",b"application/x-www-form-urlencoded" if form else b"application/json"))
+            raw=(urlencode(data) if form else json.dumps(data)).encode()
+        out=[]
+        async def send(m):out.append(m)
+        async def receive():return {"type":"http.request","body":raw,"more_body":False}
+        asyncio.run(self.app({"type":"http","method":method,"path":url.path,"query_string":url.query.encode(),"headers":headers},receive,send))
+        return out[0]["status"],dict(out[0]["headers"]),out[1]["body"]
+    def test_discovery_and_pairing(self):
+        code,h,_=self.request("/mcp");self.assertEqual(code,401);self.assertIn(b"resource_metadata",h[b"www-authenticate"])
+        for path in ["/.well-known/oauth-protected-resource","/.well-known/oauth-protected-resource/mcp","/.well-known/oauth-authorization-server"]:
+            self.assertEqual(self.request(path)[0],200)
+        self.assertEqual(self.request("/.well-known/openid-configuration")[0],404)
+        self.assertEqual(self.request("/mcp",host="attacker.test",token=self.config["token"])[0],403)
+        self.assertEqual(self.request("/mcp",origin_header="https://attacker.test",token=self.config["token"])[0],403)
+        self.assertEqual(self.request("/mcp",token=self.config["token"])[0],200)
+        redirect="https://client.example.test/callback"
+        status,_,body=self.request("/register","POST",{"redirect_uris":[redirect],"client_name":"Example client"})
+        self.assertEqual(status,201);cid=json.loads(body)["client_id"]
+        verifier="a"*64
+        q={"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce(verifier),"state":"test-state","resource":self.app.resource}
+        self.assertEqual(self.request("/authorize?"+urlencode({**q,"redirect_uri":"https://evil.test"}))[0],400)
+        self.assertEqual(self.request("/authorize?"+urlencode({**q,"code_challenge_method":"plain"}))[0],400)
+        status,h,_=self.request("/authorize?"+urlencode(q));self.assertEqual(status,303);pending=h[b"location"].decode()
+        self.assertEqual(self.request(pending)[0],200)
+        rows=self.app.store.pending();self.assertEqual(len(rows),1)
+        self.assertEqual(self.request("/mcp",token=rows[0]["pairing"])[0],401)
+        self.assertEqual(self.request("/oauth-approve","POST",{"code":rows[0]["pairing"]})[0],404)
+        self.app.store.decide(rows[0]["pairing"],True)
+        status,h,_=self.request(pending);self.assertEqual(status,303)
+        loc=urlsplit(h[b"location"].decode());params=parse_qs(loc.query);self.assertEqual(params["state"],["test-state"])
+        self.assertEqual(self.request(pending)[0],400)
+        grant={"grant_type":"authorization_code","client_id":cid,"redirect_uri":redirect,"code":params["code"][0],"code_verifier":verifier,"resource":self.app.resource}
+        self.assertEqual(self.request("/token","POST",{**grant,"code_verifier":"b"*64},form=True)[0],400)
+        self.assertEqual(self.request("/token","POST",{**grant,"resource":"https://wrong.test/mcp"},form=True)[0],400)
+        status,_,body=self.request("/token","POST",grant,form=True);self.assertEqual(status,200);tokens=json.loads(body)
+        self.assertEqual(self.request("/token","POST",grant,form=True)[0],400)
+        self.assertEqual(self.request("/mcp",token=tokens["access_token"])[0],200)
+        refresh={"grant_type":"refresh_token","client_id":cid,"refresh_token":tokens["refresh_token"]}
+        status,_,body=self.request("/token","POST",refresh,form=True);self.assertEqual(status,200);new=json.loads(body)
+        self.assertEqual(self.request("/token","POST",refresh,form=True)[0],400)
+        self.assertEqual(self.request("/mcp",token=tokens["access_token"])[0],401)
+        self.assertEqual(self.request("/mcp",token=new["access_token"])[0],200)
+        self.app.store.revoke_all()
+        self.assertEqual(self.request("/mcp",token=new["access_token"])[0],401)
+    def test_config_and_denial(self):
+        for invalid in ["http://example.test","https://example.test/path","https://u:p@example.test","https://example.test?x=y"]:
+            with self.assertRaises(ValueError):origin(invalid)
+        with self.app.store.tx() as c:self.app.store.put(c,"access",__import__("hashlib").sha256(b"test").hexdigest(),{},60)
+        self.assertTrue(self.app.store.valid("test"))
+        self.assertFalse(Store(self.db,{**self.config,"role":"write"}).valid("test"))
+        self.assertEqual(self.request("/register","POST",{"redirect_uris":["javascript:alert(1)"]})[0],400)

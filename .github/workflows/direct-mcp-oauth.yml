@@ -1,0 +1,31 @@
+name: Direct MCP OAuth candidate
+on:
+  push:
+    branches: ['development/direct-mcp-oauth-a13']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  oauth:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax and OAuth protocol tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m compileall -q src/yakindex
+          python -m unittest discover -s tests -p test_oauth.py -v
+      - name: Native tray compilation
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /win32icon:installer\YakIndex.ico /out:YakIndex-ci.exe installer\YakIndex-Windows.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
