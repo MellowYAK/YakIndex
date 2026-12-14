@@ -1,7 +1,7 @@
 name: Direct MCP OAuth candidate
 on:
   push:
-    branches: ['development/direct-mcp-oauth-a13']
+    branches: ['development/oauth-approval-a14']
   pull_request:
     branches: [main]
 permissions:
@@ -32,9 +32,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install pinned project dependencies
         run: python -m pip install -e .
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: '26.15.0'
+      - if: runner.os == 'Windows'
+        run: npm ci --prefix ui
       - name: Actual managed MCP OAuth and regression
         env:
           PYTHONPATH: src
+          YAKINDEX_OAUTH_BROWSER: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: python -m unittest discover -s tests -v
   candidate-bundle:
     needs: oauth
@@ -56,6 +63,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: YakIndex-a13-candidate
-          path: ${{ runner.temp }}/yakindex-candidate/YakIndex-0.1.0a13-windows-linux.zip
+          name: YakIndex-a14-candidate
+          path: ${{ runner.temp }}/yakindex-candidate/YakIndex-0.1.0a14-windows-linux.zip
           if-no-files-found: error
