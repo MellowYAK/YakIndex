@@ -94,3 +94,34 @@ class LiveOAuth(unittest.TestCase):
             ctl.configure(db,[rid],"write",port)
             self.assertEqual(ctl.status(db)["auth_mode"],"oauth-or-bearer")
             with self.assertRaises(ValueError):ctl.set_auth_mode(db,"trusted-local-read",True)
+
+    def test_transport_and_auth_matrix(self):
+        from mcp.client.sse import sse_client
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root=Path(td)/"project";root.mkdir()
+            db=Path(td)/"state"/"index.sqlite3";svc=Service(db)
+            rid=svc.register(root)["id"];svc.close()
+            port=ports.free_port();ctl.configure(db,[rid],"read",port)
+            token=ctl.load(ctl.paths(db)[0])["token"]
+            async def verify(transport,headers,url):
+                async def use(streams):
+                    async with ClientSession(streams[0],streams[1]) as session:
+                        await session.initialize()
+                        self.assertIn("yakindex_usage",{t.name for t in (await session.list_tools()).tools})
+                        result=await session.call_tool("yakindex_usage",{})
+                        data=result.structured_content or json.loads(result.content[0].text)
+                        self.assertEqual(data["role"],"read");self.assertEqual(data["scope"],[rid])
+                async with httpx2.AsyncClient(headers=headers,timeout=15) as http:
+                    if transport=="legacy-sse":
+                        async with sse_client(url,http_client=http) as streams:await use(streams)
+                    else:
+                        async with streamable_http_client(url,http_client=http) as streams:await use(streams)
+            for transport,mode in [("streamable-json","bearer-only"),("stateless","secure"),("stateless-json","api-key"),("legacy-sse","bearer-only"),("legacy-sse","trusted-local-read")]:
+                with self.subTest(transport=transport,mode=mode):
+                    ctl.set_transport(db,transport);ctl.set_auth_mode(db,mode,True)
+                    self.assertEqual(ctl.status(db)["transport_profile"],transport)
+                    try:
+                        state=ctl.start(db);url=state["url"]
+                        headers={} if mode=="trusted-local-read" else {"X-API-Key":token} if mode=="api-key" else {"Authorization":"Bearer "+token}
+                        asyncio.run(verify(transport,headers,url))
+                    finally:ctl.stop(db)

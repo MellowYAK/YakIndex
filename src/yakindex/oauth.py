@@ -5,6 +5,7 @@ The configured HTTPS origin is trusted explicitly, never inferred from headers.
 """
 import base64, contextlib, hashlib, html, json, re, secrets, sqlite3, time
 from pathlib import Path
+from .mcp_profiles import endpoint,is_protocol_path
 from urllib.parse import urlsplit, urlencode, parse_qs, urlunsplit
 
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
@@ -25,7 +26,7 @@ def redirect_ok(value):
                     (p.scheme=="https" or (p.scheme=="http" and p.hostname in {"127.0.0.1","localhost","::1"})))
     except ValueError: return False
 def binding(config):
-    return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin","trusted_local")},sort_keys=True))
+    return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin","trusted_local","transport_profile","auth_mode")},sort_keys=True))
 def store_path(db): return Path(db).with_name(Path(db).name+".oauth.sqlite3")
 
 class Store:
@@ -81,8 +82,9 @@ class OAuth:
         self.app=app;self.config=config;self.port=config["port"];self.store=Store(db,config)
         self.local=f"http://127.0.0.1:{self.port}"
         self.issuer=origin(config.get("public_origin","")) or self.local
-        self.resource=self.issuer+"/mcp"
-        self.metadata=self.issuer+"/.well-known/oauth-protected-resource/mcp"
+        self.resource=self.issuer+endpoint(config)
+        self.mode=config.get("auth_mode","secure")
+        self.metadata=self.issuer+"/.well-known/oauth-protected-resource"+endpoint(config)
         self.hosts={f"127.0.0.1:{self.port}",f"localhost:{self.port}",urlsplit(self.issuer).netloc}
         self.origins={self.local,f"http://localhost:{self.port}",self.issuer}
         self.trusted_local=bool(config.get("trusted_local") and config["role"]=="read" and not config.get("public_origin"))
@@ -113,7 +115,8 @@ class OAuth:
             return urlunsplit((p.scheme,p.netloc,p.path,query,""))
         if h.get(b"host",b"").decode("ascii","ignore").lower() not in self.hosts or (h.get(b"origin") and h[b"origin"].decode("ascii","ignore") not in self.origins):
             return await error("forbidden",403)
-        if path in {"/.well-known/oauth-protected-resource","/.well-known/oauth-protected-resource/mcp"} and method=="GET":
+        if self.mode!="secure" and not is_protocol_path(self.config,path):return await error("not_found",404)
+        if path in {"/.well-known/oauth-protected-resource","/.well-known/oauth-protected-resource"+endpoint(self.config)} and method=="GET":
             return await reply(200,{"resource":self.resource,"authorization_servers":[self.issuer],"bearer_methods_supported":["header"],"scopes_supported":["mcp"]})
         if path=="/.well-known/oauth-authorization-server" and method=="GET":
             return await reply(200,{"issuer":self.issuer,"authorization_endpoint":self.issuer+"/authorize","token_endpoint":self.issuer+"/token","registration_endpoint":self.issuer+"/register","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"],"scopes_supported":["mcp"]})
@@ -179,18 +182,20 @@ class OAuth:
                     self.store.put(c,"refresh",digest(refresh),{"client_id":cid,"access":a},30*86400)
                 return await reply(200,{"access_token":access,"token_type":"Bearer","expires_in":3600,"refresh_token":refresh,"scope":"mcp"})
         except (ValueError,TypeError,KeyError,UnicodeError):return await error("invalid_request")
-        if path!="/mcp":return await error("not_found",404)
+        if not is_protocol_path(self.config,path):return await error("not_found",404)
         auth=h.get(b"authorization",b"")
         supplied=auth[7:].decode("ascii") if auth.startswith(b"Bearer ") and auth.isascii() else ""
         # Explicit owner opt-in only. A local reverse proxy can forward this access;
         # it must authenticate its own clients. Never enable on a public origin.
         local_trust=self.trusted_local and not auth and h.get(b"host",b"") in {f"127.0.0.1:{self.port}".encode(),f"localhost:{self.port}".encode()} and (scope.get("client") or ("",0))[0] in {"127.0.0.1","::1"} and not any(k in h for k in (b"forwarded",b"x-forwarded-for",b"x-forwarded-host",b"x-forwarded-proto"))
-        if not (local_trust or secrets.compare_digest(supplied,self.config["token"]) or self.store.valid(supplied)):
-            challenge='Bearer resource_metadata="'+self.metadata+'"'
+        api_key=h.get(b"x-api-key",b"")
+        key_ok=self.mode=="api-key" and not auth and secrets.compare_digest(api_key,self.config["token"].encode())
+        if not (local_trust or key_ok or secrets.compare_digest(supplied,self.config["token"]) or (self.mode=="secure" and self.store.valid(supplied))):
+            challenge='Bearer resource_metadata="'+self.metadata+'", scope="mcp"' if self.mode=='secure' else 'Bearer'
             if auth:challenge+=', error="invalid_token"'
             return await reply(401,{"error":"invalid_token" if auth else "authorization_required"},[(b"www-authenticate",challenge.encode())])
         # The SDK sees only the already validated local authority. Do not pass
         # OAuth credentials or untrusted forwarded headers into the tool server.
         scope=dict(scope)
-        scope["headers"]=[(k,v) for k,v in scope["headers"] if k not in {b"host",b"origin",b"authorization",b"forwarded",b"x-forwarded-host",b"x-forwarded-proto"}]+[(b"host",f"127.0.0.1:{self.port}".encode())]
+        scope["headers"]=[(k,v) for k,v in scope["headers"] if k not in {b"host",b"origin",b"authorization",b"x-api-key",b"forwarded",b"x-forwarded-host",b"x-forwarded-proto"}]+[(b"host",f"127.0.0.1:{self.port}".encode())]
         return await self.app(scope,receive,send)

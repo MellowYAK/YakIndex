@@ -4,6 +4,7 @@ from pathlib import Path
 from .storage import default_db
 from . import __version__
 from .runtime_recovery import orphaned,recover
+from .mcp_profiles import profile,endpoint,PROFILES
 
 def paths(db):return db.with_name(db.name+'.mcp-config.json'),db.with_name(db.name+'.mcp-run.json')
 def load(p):return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
@@ -32,7 +33,7 @@ def configure(db,roots,role,port):
     token=old['token'] if old and old['roots']==roots and old['role']==role else secrets.token_urlsafe(48)
     # A scope change always resets explicitly trusted local access.
     trusted=bool(old and old.get('trusted_local') and old['roots']==roots and old['role']==role and role=='read' and not old.get('public_origin'))
-    private_write(config,{'roots':roots,'role':role,'port':port,'token':token,'trusted_local':trusted,**({'public_origin':old['public_origin']} if old and old.get('public_origin') else {})})
+    private_write(config,{'roots':roots,'role':role,'port':port,'token':token,'trusted_local':trusted,'transport_profile':profile(old or {}),'auth_mode':(old or {}).get('auth_mode','secure'),**({'public_origin':old['public_origin']} if old and old.get('public_origin') else {})})
     return status(db)
 def control(s,action):
     req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/_yakindex/{action}",data=b'{}' if action=='shutdown' else None,headers={'Authorization':'Bearer '+s['control_token']},method='POST' if action=='shutdown' else 'GET')
@@ -43,7 +44,7 @@ def identity(s):
     except (OSError,ValueError,KeyError):return None
 def status(db):
     cp,rp=paths(db);c=load(cp);s=load(rp);i=identity(s) if s else None
-    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'public_url':c['public_origin']+'/mcp' if c and c.get('public_origin') else None,'auth_mode':'trusted-local-read' if c and c.get('trusted_local') else 'oauth-or-bearer','transport':'streamable-http','stdio':'independent on-demand local clients'}
+    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}{endpoint(c or {})}" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'public_url':c['public_origin']+endpoint(c) if c and c.get('public_origin') else None,'auth_mode':'trusted-local-read' if c and c.get('trusted_local') else (c or {}).get('auth_mode','secure').replace('secure','oauth-or-bearer'),'transport':'sse' if profile(c or {})=='legacy-sse' else 'streamable-http','transport_profile':profile(c or {}),'stdio':'independent on-demand local clients'}
 def serve(db):
     from .lifecycle import Session
     c=load(paths(db)[0])
@@ -53,6 +54,7 @@ def serve(db):
 def _serve(db,session):
     from .mcp_server import build
     from .oauth import OAuth
+    from .mcp_profiles import app as protocol_app
     from .access import Access
     import uvicorn,threading
     cp,rp=paths(db);c=load(cp)
@@ -61,7 +63,7 @@ def _serve(db,session):
     private_write(rp,s,True)
     try:
         from .lifecycle import DrainingAccess
-        gate=DrainingAccess(Access(db,c['roots'],c['role']));m=build(gate);app=OAuth(m.streamable_http_app(host='127.0.0.1',max_sessions=16,max_request_body_size=131072),db,c)
+        gate=DrainingAccess(Access(db,c['roots'],c['role']));m=build(gate);app=OAuth(protocol_app(m,c),db,c)
         async def wrapped(scope,receive,send):
             if scope['type']=='http' and scope.get('path','').startswith('/_yakindex/'):
                 h=dict(scope['headers']);host=h.get(b'host',b'');origin=h.get(b'origin');allowed={f"127.0.0.1:{c['port']}".encode(),f"localhost:{c['port']}".encode()}
@@ -71,7 +73,7 @@ def _serve(db,session):
                 elif valid and scope['path']=='/_yakindex/shutdown' and scope['method']=='POST':code=200;data={'instance_id':s['instance_id'],'state':'STOPPING'};threading.Thread(target=stop,daemon=True).start()
                 await send({'type':'http.response.start','status':code,'headers':[(b'content-type',b'application/json')]});await send({'type':'http.response.body','body':json.dumps(data).encode()});return
             await app(scope,receive,send)
-        server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',access_log=False,proxy_headers=False));
+        server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',access_log=False,proxy_headers=False,timeout_graceful_shutdown=5));
         def stop():gate.drain();server.should_exit=True
         session.monitor(stop);server.run()
     finally:
@@ -108,16 +110,29 @@ def set_auth_mode(db,mode,confirmed=False):
     cp,rp=paths(db);c=load(cp)
     if not c:raise ValueError('Configure MCP scope first')
     if rp.exists() and not recover(rp,load(rp)):raise ValueError('Stop MCP before changing authentication')
-    if mode not in {'secure','trusted-local-read'}:raise ValueError('Unknown authentication mode')
+    if mode not in {'secure','trusted-local-read','bearer-only','api-key'}:raise ValueError('Unknown authentication mode')
     if mode=='trusted-local-read' and (not confirmed or c['role']!='read' or c.get('public_origin')):
         raise ValueError('Trusted local access requires explicit confirmation, read-only scope and no public origin')
-    c['trusted_local']=mode=='trusted-local-read';private_write(cp,c)
+    c['trusted_local']=mode=='trusted-local-read';c['auth_mode']='secure' if c['trusted_local'] else mode;private_write(cp,c)
     return status(db)
 
+def set_transport(db,value):
+    cp,rp=paths(db);c=load(cp)
+    if not c:raise ValueError('Configure MCP scope first')
+    if rp.exists() and not recover(rp,load(rp)):raise ValueError('Stop MCP before changing transport')
+    if value not in PROFILES:raise ValueError('Unknown MCP transport profile')
+    c['transport_profile']=value;private_write(cp,c);return status(db)
+
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode','transport-profile','credential-copy']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read','bearer-only','api-key'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');p.add_argument('--profile',choices=PROFILES,default='streamable');a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
+        if a.action=='transport-profile':
+            print(json.dumps(set_transport(db,a.profile),ensure_ascii=True));return
+        if a.action=='credential-copy':
+            c=load(paths(db)[0])
+            if not c:raise ValueError('Configure MCP scope first')
+            print(json.dumps({'token':c['token']}));return
         if a.action=='auth-mode':
             result=set_auth_mode(db,a.mode,a.confirm_local_trust);print(json.dumps(result,ensure_ascii=True));return
         if a.action.startswith('oauth-'):
