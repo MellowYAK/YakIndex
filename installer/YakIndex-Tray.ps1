@@ -106,7 +106,7 @@ function Configure-Mcp {
         $hint=New-Object Windows.Forms.Label;$hint.Text='Select allowed projects. Local HTTP only; no public exposure.';$hint.SetBounds(12,12,520,25);$form.Controls.Add($hint)
         $list=New-Object Windows.Forms.CheckedListBox;$list.CheckOnClick=$true;$list.SetBounds(12,42,520,190);$form.Controls.Add($list)
         foreach($r in $roots){[void]$list.Items.Add($r.path,($old.roots -contains $r.id))}
-        $role=New-Object Windows.Forms.ComboBox;$role.DropDownStyle='DropDownList';$role.SetBounds(12,245,160,28);[void]$role.Items.AddRange(@('read','write','review'));$role.SelectedItem=if($old.role){$old.role}else{'read'};$form.Controls.Add($role)
+        $role=New-Object Windows.Forms.ComboBox;$role.DropDownStyle='DropDownList';$role.SetBounds(12,245,160,28);[void]$role.Items.AddRange(@('read','write','review'));$role.SelectedItem=if($old.role){$old.role}else{'write'};$form.Controls.Add($role)
         $label=New-Object Windows.Forms.Label;$label.Text='read / write proposals / review and restore';$label.SetBounds(182,248,350,25);$form.Controls.Add($label)
         $ok=New-Object Windows.Forms.Button;$ok.Text='Save scope';$ok.SetBounds(12,285,135,30);$ok.DialogResult=[Windows.Forms.DialogResult]::OK;$form.Controls.Add($ok);$form.AcceptButton=$ok
         $cancel=New-Object Windows.Forms.Button;$cancel.Text='Cancel';$cancel.SetBounds(158,285,100,30);$cancel.DialogResult=[Windows.Forms.DialogResult]::Cancel;$form.Controls.Add($cancel);$form.CancelButton=$cancel

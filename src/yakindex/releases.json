@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.0a16",
+    "status": "preview",
+    "fixed": [
+      "New authenticated MCP setups default to cumulative read + write across managed and standalone entry points."
+    ],
+    "added": [],
+    "changed": [
+      "Existing managed role retained when omitted; explicit read-only and trusted-local read restrictions preserved."
+    ]
+  },
+  {
     "version": "0.1.0a15",
     "status": "preview",
     "fixed": [

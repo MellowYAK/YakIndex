@@ -2,6 +2,10 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a16 ? preview
+
+- Default new authenticated MCP setups to read + write. Preserve existing saved roles and explicit read-only choices.
+
 ## 0.1.0a15 ? preview
 
 - Allow index refresh for write-role clients within existing root scope. Read-only and review-only boundaries remain intact.

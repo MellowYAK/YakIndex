@@ -8,6 +8,22 @@ from yakindex import mcp_control as ctl
 from yakindex import __version__
 
 class ManagedMCP(unittest.TestCase):
+ def test_persistent_default_role(self):
+  from yakindex.onboarding import config
+  with tempfile.TemporaryDirectory() as td:
+   base=Path(td);db=base/'state'/'index.sqlite3';root=base/'project';root.mkdir()
+   svc=Service(db);rid=svc.register(root)['id'];svc.close()
+   self.assertEqual(ctl.configure(db,[rid])['role'],'write')
+   cp,_=ctl.paths(db);token=ctl.load(cp)['token']
+   self.assertEqual(ctl.configure(db,[rid])['role'],'write')
+   self.assertEqual(ctl.load(cp)['token'],token)
+   self.assertEqual(ctl.configure(db,[rid],'read')['role'],'read')
+   self.assertEqual(ctl.configure(db,[rid])['role'],'read')
+   self.assertEqual(ctl.configure(db,[rid],'write')['role'],'write')
+   self.assertEqual(config(db,[rid])['mcpServers']['yakindex']['args'][-3],'write')
+   self.assertIn('read',config(db,[rid],'read')['mcpServers']['yakindex']['args'])
+   with self.assertRaises(ValueError):ctl.set_auth_mode(db,'trusted-local-read',True)
+
  def test_real_http_lifecycle(self):
   with tempfile.TemporaryDirectory() as td:
    base=Path(td);db=base/'state'/'index.sqlite3';a=base/'project';b=base/'other';a.mkdir();b.mkdir();(a/'hello.py').write_text('print(123)')

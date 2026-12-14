@@ -21,7 +21,7 @@ def main():
     agent=subs.add_parser("agent-init",help="Install marked workflow into registered project AGENTS.md");agent.add_argument("root_id")
     configure=subs.add_parser("agent-config")
     configure.add_argument("--root",action="append",required=True)
-    configure.add_argument("--role",choices=["read","write","review"],default="read")
+    configure.add_argument("--role",choices=["read","write","review"],default=None)
     from .access import Access,READ,WRITE,REVIEW
     invoke=subs.add_parser("call",help="Call the shared YakIndex operation contract")
     invoke.add_argument("operation",choices=sorted(READ|WRITE|REVIEW))

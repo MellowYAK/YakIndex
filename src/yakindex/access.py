@@ -3,6 +3,8 @@ from .service import Service
 from . import semantics,graph,jobs,ledger,catalog,recovery
 from .workspace import uid
 
+DEFAULT_MCP_ROLE="write"
+
 READ={"inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}

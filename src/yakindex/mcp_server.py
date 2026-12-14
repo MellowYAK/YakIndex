@@ -123,7 +123,9 @@ class Bearer:
         await self.app(scope,receive,send)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--db",type=Path,default=default_db());p.add_argument("--root",action="append",required=True);p.add_argument("--role",choices=["read","write","review"],default="read");p.add_argument("--transport",choices=["stdio","streamable-http"],default="stdio");p.add_argument("--port",type=int,default=8766);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--db",type=Path,default=default_db());p.add_argument("--root",action="append",required=True);p.add_argument("--role",choices=["read","write","review"],default=None);p.add_argument("--transport",choices=["stdio","streamable-http"],default="stdio");p.add_argument("--port",type=int,default=8766);a=p.parse_args()
+    from .access import DEFAULT_MCP_ROLE
+    if a.role is None:a.role=DEFAULT_MCP_ROLE
     from .lifecycle import Session,DrainingAccess
     gate=DrainingAccess(Access(a.db,a.root,a.role));server=build(gate)
     if a.transport=="stdio":

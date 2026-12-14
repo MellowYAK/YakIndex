@@ -18,10 +18,12 @@ def private_write(p,data,exclusive=False):
         with os.fdopen(fd,'w',encoding='utf-8') as f:json.dump(data,f);f.flush();os.fsync(f.fileno())
         os.replace(tmp,p)
     finally:Path(tmp).unlink(missing_ok=True)
-def configure(db,roots,role,port):
+def configure(db,roots,role=None,port=None):
     config,run=paths(db)
     if run.exists() and not recover(run,load(run)):raise ValueError('Stop managed MCP before changing scope')
     old=load(config)
+    from .access import DEFAULT_MCP_ROLE
+    if role is None:role=old['role'] if old else DEFAULT_MCP_ROLE
     if port is None:port=old['port'] if old else 8766
     if not roots or role not in {'read','write','review'} or not 1024<=port<=65535:raise ValueError('Explicit root scope, role and port required')
     from .service import Service
@@ -124,7 +126,7 @@ def set_transport(db,value):
     c['transport_profile']=value;private_write(cp,c);return status(db)
 
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-status','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode','transport-profile','credential-copy','oauth-register-client']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read','bearer-only','api-key'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');p.add_argument('--profile',choices=PROFILES,default='streamable');p.add_argument('--client-name',default='MCP client');p.add_argument('--redirect-uri',action='append',default=[]);p.add_argument('--client-auth',choices=['none','client_secret_basic','client_secret_post'],default='none');a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-status','oauth-approve','oauth-deny','oauth-revoke-all','auth-mode','transport-profile','credential-copy','oauth-register-client']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default=None);p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');p.add_argument('--mode',choices=['secure','trusted-local-read','bearer-only','api-key'],default='secure');p.add_argument('--confirm-local-trust',action='store_true');p.add_argument('--profile',choices=PROFILES,default='streamable');p.add_argument('--client-name',default='MCP client');p.add_argument('--redirect-uri',action='append',default=[]);p.add_argument('--client-auth',choices=['none','client_secret_basic','client_secret_post'],default='none');a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
         if a.action=='transport-profile':

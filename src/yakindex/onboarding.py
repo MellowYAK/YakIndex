@@ -10,7 +10,9 @@ def instructions():
         if path.is_file():return path.read_text(encoding="utf-8")
     raise ValueError("Agent instructions missing from installation")
 
-def config(db,roots,role):
+def config(db,roots,role=None):
+    from .access import DEFAULT_MCP_ROLE
+    if role is None:role=DEFAULT_MCP_ROLE
     if role not in {"read","write","review"} or not roots:raise ValueError("Explicit root scope and supported role required")
     svc=Service(db)
     try:

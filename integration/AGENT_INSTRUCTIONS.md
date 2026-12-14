@@ -36,8 +36,8 @@ JSON argument files contain only the named operation arguments, e.g. {"query":"h
 
 MCP configuration (adapt to your client's supported configuration):
     command: absolute installed Python executable
-    args: [-m, yakindex.mcp_server, --root, ROOT_ID, --role, read]
-Use explicit --db if using non-default state. Grant write for proposals and review only to the authorized reviewer. No GUI or browser server needs to run. Local HTTP transport requires a bearer token; remote ChatGPT access requires a separately configured authenticated connector.
+    args: [-m, yakindex.mcp_server, --root, ROOT_ID, --role, write]
+Use explicit --db if using non-default state. New authenticated setups default to read + write, including index refresh. Select read explicitly for read-only clients and review only for the authorized reviewer. No GUI or browser server needs to run. Local HTTP transport requires a bearer token; remote ChatGPT access requires a separately configured authenticated connector.
 
 The server prepares analysis batches; the external model interprets only relevant code. It does not execute project code or run an internal AI model. Do not treat a source mapping as a test result.
 
