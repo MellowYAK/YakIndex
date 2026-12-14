@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a14",
+    "status": "candidate",
+    "added": [
+      "Live asynchronous native OAuth approval window and new-request notifications.",
+      "Local consent, callback and token exchange status with expiry and duplicate handling."
+    ],
+    "fixed": [
+      "Pending requests refresh while the approval window is open; Enter requires explicit confirmation."
+    ],
+    "changed": [
+      "No change to root scope, token policy or OAuth client-specific requirements."
+    ]
+  },
+  {
     "version": "0.1.0a13",
     "status": "candidate",
     "added": [
