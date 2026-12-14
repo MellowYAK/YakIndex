@@ -2,6 +2,14 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a19 - candidate (acceptance pending)
+
+- Streaming source capture and restore without the former fixed recovery limits.
+- Managed multi-root watch, persisted per-root opt-out, durable queue, and restore/index fencing.
+- Verified SQLite/CAS backups, isolated complete-revision reconstruction, pinned checkpoints and confirmed conservative GC.
+- Current static dependency hints and immutable historical references, localized recovery and retention controls.
+- Acceptance, publication and local activation must be recorded independently; no production claim.
+
 ## 0.1.0a18 - preview
 
 - Automatic SHA-256 deduplicated source history on every index reconciliation, independent of AI. Private external objects, immutable revision manifests, explicit recovery gaps, legacy inline compatibility.
