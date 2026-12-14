@@ -22,8 +22,8 @@ def create_app(db,token,port=8765,ui_dir=None):
         closing.set();queue.stop.set();watchers.begin_shutdown()
     @asynccontextmanager
     async def lifespan(app):
-        queue.start();watchers.start()
-        try:yield
+        try:
+            watchers.start();queue.start();yield
         finally:
             begin_shutdown();watchers.close();queue.close()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
