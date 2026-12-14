@@ -28,7 +28,7 @@ def create_app(db,token,port=8765,ui_dir=None):
             begin_shutdown();watchers.close();queue.close()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.begin_shutdown=begin_shutdown
-    access=Access(db,[],"owner")
+    access=Access(db,[],"owner","api")
     @app.middleware("http")
     async def guard(request:Request,call_next):
         host=request.headers.get("host","");origin=request.headers.get("origin")
