@@ -39,7 +39,41 @@ class AutomaticRecovery(unittest.TestCase):
                 with self.assertRaises(ValueError):recovery.compare(s,rid,a["checkpoint_id"],["a.txt"])
                 fixed=s.index(rid)["recovery"];self.assertEqual(fixed["state"],"COMPLETE")
                 self.assertEqual(recovery.object_bytes(s.conn,h),b"original")
-                (root/"large.bin").write_bytes(b"x"*(recovery.MAX_FILE+1))
-                partial=s.index(rid)["recovery"];self.assertEqual(partial["state"],"PARTIAL")
-                self.assertTrue(any(x["path"]=="large.bin" for x in partial["gaps"]))
+                large=root/"large.bin"
+                with large.open("wb") as f:
+                    for _ in range(129):f.write(b"x"*1024*1024)
+                full=s.index(rid)["recovery"];self.assertEqual(full["state"],"COMPLETE")
+                h=recovery.inspect_file(root.resolve(),"large.bin")[0]
+                large.unlink()
+                plan=recovery.compare(s,rid,full["checkpoint_id"],["large.bin"])
+                self.assertEqual(recovery.restore(s,rid,full["checkpoint_id"],["large.bin"],plan["confirmation"])["state"],"RESTORED")
+                self.assertEqual(recovery.inspect_file(root.resolve(),"large.bin")[0],h)
             finally:s.close()
+
+    def test_verified_backup_and_large_manifest(self):
+        from yakindex import backup
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d);root=base/"project";root.mkdir()
+            for i in range(2001):(root/f"{i}.txt").write_bytes(b"same")
+            db=base/"state"/"index.sqlite3"
+            s=Service(db);rid=s.register(root)["id"]
+            try:
+                result=s.index(rid)["recovery"]
+                self.assertEqual(result["state"],"COMPLETE")
+                self.assertEqual(result["files"],2001)
+                self.assertEqual(result["new_objects"],1)
+                exported=backup.export(s)
+                copy=Path(exported["path"])
+                self.assertEqual(backup.verify(copy)["objects"],1)
+            finally:s.close()
+            shutil.rmtree(root)
+            shutil.rmtree(db.parent/(db.name+".objects"))
+            self.assertEqual(backup.verify(copy)["integrity"],"ok")
+            recovered=Service(copy/"index.sqlite3")
+            try:
+                cp,files=recovery.entries(recovered,rid,result["checkpoint_id"])
+                self.assertEqual(len(files),2001)
+                self.assertEqual(recovery.object_bytes(recovered.conn,files[0]["sha256"]),b"same")
+            finally:recovered.close()
+
