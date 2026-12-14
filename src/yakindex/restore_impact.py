@@ -51,7 +51,8 @@ def preview(s,rid,checkpoint,files,limit=200):
                   LEFT JOIN graph_node other ON other.root_id=e.root_id AND other.id=e.source
                   WHERE n.root_id=? AND n.source_file=?
                   ORDER BY other_path,e.relation,e.source LIMIT ?"""
-        for path in sorted(selected):
+        if len(selected)>limit:truncated=True
+        for path in sorted(selected)[:limit]:
             if len(hints)>=limit:truncated=True;break
             for direction,sql in (("OUTGOING",query),("INCOMING",reverse)):
                 for row in c.execute(sql,(rid,path,limit+1)):
@@ -62,7 +63,7 @@ def preview(s,rid,checkpoint,files,limit=200):
                     seen.add(ident)
                     if len(hints)>=limit:truncated=True;break
                     hints.append({"path":path,"direction":direction,"relation":row["relation"],
-                       "related_path":other,"unresolved_endpoint":None if row["other_id"] else row["endpoint"],
+                       "related_path":other,"unresolved_endpoint":None if other else row["endpoint"],
                        "selected":other in selected,"historical_sha256":historical_files.get(other),
                        "source_matches_checkpoint":selected[path]["current_sha256"]==selected[path]["target_sha256"]})
     return {"state":"STATIC_HINTS_ONLY" if head else "GRAPH_UNAVAILABLE",
