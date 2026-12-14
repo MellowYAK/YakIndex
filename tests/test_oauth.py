@@ -15,8 +15,9 @@ class OAuthTest(unittest.TestCase):
             await send({"type":"http.response.body","body":b"tool result"})
         self.app=OAuth(downstream,self.db,self.config)
     def tearDown(self):self.tmp.cleanup()
-    def request(self,path,method="GET",data=None,token=None,host="mcp.example.test",origin_header=None,form=False):
+    def request(self,path,method="GET",data=None,token=None,host="mcp.example.test",origin_header=None,form=False,peer="127.0.0.1",forwarded=False):
         url=urlsplit(path);headers=[(b"host",host.encode())]
+        if forwarded:headers.append((b"x-forwarded-for",b"203.0.113.1"))
         if origin_header:headers.append((b"origin",origin_header.encode()))
         if token:headers.append((b"authorization",("Bearer "+token).encode()))
         raw=b""
@@ -26,7 +27,7 @@ class OAuthTest(unittest.TestCase):
         out=[]
         async def send(m):out.append(m)
         async def receive():return {"type":"http.request","body":raw,"more_body":False}
-        asyncio.run(self.app({"type":"http","method":method,"path":url.path,"query_string":url.query.encode(),"headers":headers,"client":("127.0.0.1",12345)},receive,send))
+        asyncio.run(self.app({"type":"http","method":method,"path":url.path,"query_string":url.query.encode(),"headers":headers,"client":(peer,12345)},receive,send))
         return out[0]["status"],dict(out[0]["headers"]),out[1]["body"]
     def test_discovery_and_pairing(self):
         code,h,_=self.request("/mcp");self.assertEqual(code,401);self.assertIn(b"resource_metadata",h[b"www-authenticate"])
@@ -87,6 +88,8 @@ class OAuthTest(unittest.TestCase):
         self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],200)
         self.assertEqual(self.request("/mcp",host="127.0.0.1:2000",token="wrong")[0],401)
         self.assertEqual(self.request("/mcp",host="evil.test")[0],403)
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000",peer="192.0.2.1")[0],401)
+        self.assertEqual(self.request("/mcp",host="127.0.0.1:2000",forwarded=True)[0],401)
         self.app=OAuth(self.app.app,self.db,{**self.config,"role":"write"})
         self.assertEqual(self.request("/mcp",host="127.0.0.1:2000")[0],401)
         self.app=OAuth(self.app.app,self.db,{**self.config,"public_origin":"https://mcp.example.test"})

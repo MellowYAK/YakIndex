@@ -4,7 +4,8 @@
     "status": "candidate",
     "added": [
       "Direct managed HTTP MCP OAuth discovery, dynamic registration, PKCE and local owner approval.",
-      "Public HTTPS origin and OAuth connection revocation in native tray."
+      "Public HTTPS origin and OAuth connection revocation in native tray.",
+      "Explicit trusted local read-only MCP compatibility mode; disabled by default."
     ],
     "fixed": [
       "Missing authentication returns HTTP 401 with resource metadata instead of opaque 403."

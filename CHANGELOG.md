@@ -8,6 +8,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 - S256 PKCE, explicit local owner approval, expiring tokens and rotating refresh tokens.
 - Configure public HTTPS origin, approve and revoke connections from the native tray.
 - Preserve existing root/role scope and static bearer compatibility.
+- Optional trusted local read-only MCP access, requiring explicit owner confirmation and no public origin.
 
 ## 0.1.0a12 ? preview
 
