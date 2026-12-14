@@ -39,7 +39,7 @@ def client_record(d,cid=None):
     client={"client_id":cid or random(),"client_name":d.get("client_name","Unnamed MCP client")[:120],"redirect_uris":uris,"token_endpoint_auth_method":method,"grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
     response=dict(client)
     if method!="none":
-        secret=random();client["secret_hash"]=digest(secret);response["client_secret"]=secret;response["client_secret_expires_at"]=0
+        secret=random();client["secret_hash"]=digest(secret);response["client_secret"]=secret;response["client_secret_expires_at"]=int(time.time())+90*86400
     return client,response
 
 def binding(config):
@@ -227,7 +227,7 @@ class OAuth:
         key_ok=self.mode=="api-key" and not auth and secrets.compare_digest(api_key,self.config["token"].encode())
         if not (local_trust or key_ok or secrets.compare_digest(supplied,self.config["token"]) or (self.mode=="secure" and self.store.valid(supplied))):
             challenge='Bearer resource_metadata="'+self.metadata+'", scope="mcp"' if self.mode=='secure' else 'Bearer'
-            if auth or api_key:challenge+=', error="invalid_token"'
+            if auth or api_key:challenge+=(', ' if self.mode=="secure" else ' ')+'error="invalid_token"'
             return await reply(401,{"error":"invalid_token" if auth or api_key else "authorization_required"},[(b"www-authenticate",challenge.encode())])
         # The SDK sees only the already validated local authority. Do not pass
         # OAuth credentials or untrusted forwarded headers into the tool server.

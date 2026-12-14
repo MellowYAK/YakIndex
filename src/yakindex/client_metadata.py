@@ -4,7 +4,7 @@ Public HTTPS only, no proxies, no private/special addresses, DNS pinned to
 the TLS connection. Bounded response and connection time. Never fetch JWKS
 or other URLs from a document.
 """
-import http.client,ipaddress,json,re,socket,ssl
+import http.client,ipaddress,json,re,socket,ssl,time
 from urllib.parse import urlsplit
 
 def target(value):
@@ -40,10 +40,16 @@ def fetch(value):
         r=conn.getresponse()
         if r.status!=200 or r.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json" or r.getheader("Content-Encoding","identity").lower()!="identity":
             raise ValueError("Invalid metadata response")
-        data=r.read(32769)
-        if len(data)>32768:raise ValueError("Client metadata too large")
+        data=bytearray();deadline=time.monotonic()+8
+        while True:
+            if time.monotonic()>deadline:raise ValueError("Client metadata timeout")
+            part=r.read1(min(4096,32769-len(data)))
+            if not part:break
+            data.extend(part)
+            if len(data)>32768:raise ValueError("Client metadata too large")
         d=json.loads(data)
         if not isinstance(d,dict) or d.get("client_id")!=value or not isinstance(d.get("client_name"),str) or not d["client_name"].strip():
             raise ValueError("Client metadata identity mismatch")
         return d
+    except http.client.HTTPException as exc:raise ValueError("Invalid metadata HTTP response") from exc
     finally:conn.close()

@@ -113,7 +113,7 @@ class LiveOAuth(unittest.TestCase):
                         self.assertEqual(data["role"],"read");self.assertEqual(data["scope"],[rid])
                 async with httpx2.AsyncClient(headers=headers,timeout=15) as http:
                     if transport=="legacy-sse":
-                        async with sse_client(url,http_client=http) as streams:await use(streams)
+                        async with sse_client(url,headers=headers,timeout=15,sse_read_timeout=15) as streams:await use(streams)
                     else:
                         async with streamable_http_client(url,http_client=http) as streams:await use(streams)
             for transport,mode in [("streamable-json","bearer-only"),("stateless","secure"),("stateless-json","api-key"),("legacy-sse","bearer-only"),("legacy-sse","trusted-local-read")]:
