@@ -2,6 +2,13 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a20 - candidate
+
+- Registered MCP tool manifest and contract fingerprint, client-reported mismatch detection and scoped compatibility gateway.
+- Structured request correlation, timestamps, result codes, job/batch links and localized project audit panel.
+- Work audit exposes open batches, stale capabilities, coverage counts and next-action guidance.
+- Does not claim historical audit reconstruction, full native localization or full semantic lifecycle completion.
+
 ## 0.1.0a19 - candidate (acceptance pending)
 
 - Streaming source capture and restore without the former fixed recovery limits.
