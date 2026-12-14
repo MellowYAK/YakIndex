@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.0a19",
+    "status": "candidate",
+    "added": [
+      "Streaming SHA-256 capture and restore without fixed file, byte or count ceilings in the recovery path.",
+      "Managed multi-root watchers, verified database and content-object backup, isolated reconstruction, explicit pinning and confirmed orphan cleanup.",
+      "Restore impact preview distinguishes immutable source history from current static relationships."
+    ],
+    "fixed": [
+      "Prevent indexing of a root while its restore journal is unresolved."
+    ],
+    "changed": [
+      "All retained history remains protected; no age-only pruning. Candidate acceptance and installation are not asserted by this metadata."
+    ]
+  },
+  {
     "version": "0.1.0a18",
     "status": "preview",
     "added": [
