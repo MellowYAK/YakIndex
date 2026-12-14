@@ -25,7 +25,12 @@ def audit(s,rid,limit=4):
         uncertain={k:v for k,v in inventory.items() if k not in {"present","deleted","excluded_aggregate"} and v}
         oversized=c.execute("SELECT count(*) FROM asset WHERE root_id=? AND status='present' AND kind='source' AND (size>2000000 OR sha256 IS NULL)",(rid,)).fetchone()[0]
         semantic={"eligible_sources":a["eligible_source_count"],"unlinked_current_hashes":a["unlinked_current_hash_count"],"coverage_pending":a["pending_review_count"],"functional_proposals":proposals,"catalog_missing":t["pending_count"],"catalog_proposals":t["pending_proposals"],"catalog_assets_awaiting_review":proposed_assets}
-        gaps=any(semantic[k] for k in ("coverage_pending","functional_proposals","catalog_missing","catalog_proposals"))
+        batches=[dict(r) for r in c.execute("SELECT id,basis,state,created_at,assets FROM analysis_batch WHERE root_id=? AND basis=? AND state IN ('PENDING','SUBMITTED') ORDER BY created_at LIMIT ?",(rid,basis,limit))]
+        for row in batches:row["assets"]=json.loads(row["assets"])
+        semantic["open_batches"]=c.execute("SELECT count(*) FROM analysis_batch WHERE root_id=? AND basis=? AND state IN ('PENDING','SUBMITTED')",(rid,basis)).fetchone()[0]
+        semantic["stale_capabilities"]=c.execute("SELECT count(*) FROM capability WHERE root_id=? AND semantic_state='STALE'",(rid,)).fetchone()[0]
+        semantic["coverage_reviewed"]=a["eligible_source_count"]-a["pending_review_count"]
+        gaps=any(semantic[k] for k in ("coverage_pending","functional_proposals","catalog_missing","catalog_proposals","open_batches","stale_capabilities"))
         result={"basis_revision":basis,"technical":{"graph_current":current,"graph_revision":head["revision"] if head else None,"inventory":inventory,"uncertain_assets":uncertain,"oversized_or_unhashed_sources":oversized,"unknown_graph_endpoints":detail.get("unknown_endpoints"),"skipped_graph_sources":detail.get("skipped_sources"),"latest_job":None},"semantic":semantic,"next":{"functional_review":pending,"catalog_review":ann,"functional_candidates":[{k:x[k] for k in ("asset_id","path","sha256","reason","coverage")} for x in a["items"]],"catalog_candidates":[{k:x[k] for k in ("asset_id","path","sha256","kind")} for x in t["items"]]},"state":"TECHNICAL_REFRESH_REQUIRED" if not current else "SEMANTIC_WORK_PENDING" if gaps else "INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS" if uncertain or oversized or detail.get("unknown_endpoints") or detail.get("skipped_sources") or not published else "INDEXED_SCOPE_REVIEWED","instructions":"Review existing proposals before re-reading source. Use analysis_plan/analysis_next and catalog_plan for bounded context; read only needed hash-bound ranges. Submit names, descriptions, tags and functional links; authorized review and coverage are separate. Audit again after work. Static links and semantic review are not runtime proof. No AI runs on the server."}
         from . import project_inventory
         manifest=project_inventory.manifest(s,rid,limit=1)
@@ -39,6 +44,25 @@ def audit(s,rid,limit=4):
                 result["state"]="TECHNICAL_JOB_"+j["state"]
         if result["state"]=="INDEXED_SCOPE_REVIEWED" and manifest["gap_count"]:
             result["state"]="INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"
+        result["next"]["open_batches"]=batches
+        if j and j["state"] in {"QUEUED","RUNNING"}:
+            action={"operation":"job_status","arguments":{"root_id":rid,"job_id":j["id"]},"required_role":"read"}
+        elif j and j["state"] in {"FAILED","UNCONFIRMED","PARTIAL"}:
+            action={"operation":"job_status","arguments":{"root_id":rid,"job_id":j["id"]},"required_role":"read","reason":"TECHNICAL_JOB_REQUIRES_INSPECTION"}
+        elif not current:
+            action={"operation":"work_prepare","arguments":{"root_id":rid},"required_role":"write"}
+        elif pending:
+            action={"operation":"analysis_list","arguments":{"root_id":rid},"required_role":"read","reason":"REVIEW_EXISTING_PROPOSALS"}
+        elif ann:
+            action={"operation":"catalog_pending","arguments":{"root_id":rid},"required_role":"read","reason":"REVIEW_EXISTING_ANNOTATIONS"}
+        elif batches:
+            action={"operation":"analysis_list","arguments":{"root_id":rid},"required_role":"read","reason":"RESUME_EXISTING_BATCH"}
+        elif a["pending_review_count"]:
+            action={"operation":"analysis_plan","arguments":{"root_id":rid},"required_role":"read"}
+        elif t["pending_count"]:
+            action={"operation":"catalog_plan","arguments":{"root_id":rid},"required_role":"read"}
+        else:action=None
+        result["next_action"]=action
         result["recovery"]=st["recovery"]
         c.commit();return result
     except BaseException:c.rollback();raise
