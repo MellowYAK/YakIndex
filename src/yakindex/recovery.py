@@ -216,7 +216,7 @@ def restore(s,rid,cid,paths,confirmation):
         if confirmation!=plan["confirmation"]:raise ValueError("Restore plan changed or confirmation invalid")
         changes=[f for f in plan["files"] if f["state"]!="MATCHING"]
         if not changes:c.rollback();return {"state":"ALREADY_MATCHING"}
-        if c.execute("SELECT 1 FROM restore_event WHERE root_id=? AND state='PENDING'",(rid,)).fetchone():raise ValueError("Unresolved restore journal; inspect before another restore")
+        if c.execute("SELECT 1 FROM restore_event WHERE root_id=? AND state IN ('PENDING','PARTIAL_RECOVERY_REQUIRED')",(rid,)).fetchone():raise ValueError("Unresolved restore journal; inspect before another restore")
         safety=checkpoint(s,rid,"Before restore "+cid,{f["path"]:f["current_sha256"] for f in changes},kind="SAFETY")
         event=uid();at=now();c.execute("INSERT INTO restore_event VALUES(?,?,?,?,?,?,?,?,?)",(event,rid,cid,safety["checkpoint_id"],json.dumps(plan),"PENDING",at,at,""));c.commit()
     except BaseException:c.rollback();raise
