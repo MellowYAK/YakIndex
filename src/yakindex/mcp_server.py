@@ -101,6 +101,8 @@ def build(access):
     @m.tool()
     def yakindex_checkpoint_create(root_id:str,label:str,asset_ids:list[str]|None=None)->dict:return access.call("checkpoint_create",root_id,label=label,asset_ids=asset_ids)
     @m.tool()
+    def yakindex_checkpoint_pin(root_id:str,checkpoint_id:str,pinned:bool)->dict:return access.call("checkpoint_pin",root_id,checkpoint_id=checkpoint_id,pinned=pinned)
+    @m.tool()
     def yakindex_checkpoint_compare(root_id:str,checkpoint_id:str,paths:list[str]|None=None)->dict:return access.call("checkpoint_compare",root_id,checkpoint_id=checkpoint_id,paths=paths)
     @m.tool()
     def yakindex_checkpoint_restore(root_id:str,checkpoint_id:str,paths:list[str],confirmation:str)->dict:return access.call("checkpoint_restore",root_id,checkpoint_id=checkpoint_id,paths=paths,confirmation=confirmation)
