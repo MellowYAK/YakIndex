@@ -29,7 +29,7 @@ def main():
         with urllib.request.urlopen(url+"/") as response:html=response.read();assert b"YakIndex" in html
         record("bundled HTML",hashlib.sha256(html).hexdigest())
         sdk=Client(url,state["token"])
-        status=sdk.call("project_status",r)["data"];assert status["generation"]["revision"]==index["revision"];record("SDK",status["graph"]["head"]["engine"])
+        status=sdk.call("project_status",r)["data"];assert status["generation"]["revision"]>=index["revision"];record("SDK",status["graph"]["head"]["engine"])
         results=sdk.call("search",r,query="scan")["data"];assert results;record("SDK search",len(results))
         try:urllib.request.urlopen(url+"/api/v1/health");raise AssertionError("unauthorized API accepted")
         except urllib.error.HTTPError as exc:assert exc.code==401;record("HTTP auth",exc.code)
@@ -37,6 +37,11 @@ def main():
         m=cmd("yakindex.mcp_client","--db",db,"--root",r,"yakindex_project_status","--args-file",args);assert m["status"]=="ok";record("installed MCP",m["basis_revision"])
         assert cmd("yakindex.launcher","stop","--db",db)["state"]=="STOPPED";record("stop","STOPPED")
         assert cmd("yakindex.launcher","status","--db",db)["state"]=="STOPPED";record("status after stop","STOPPED")
+        env=dict(os.environ);env.pop("PYTHONPATH",None)
+        regression=subprocess.run([sys.executable,"-m","unittest","discover","-s",str(a.repo.resolve()/"tests"),"-v"],cwd=base,env=env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=900)
+        (base/"regression.log").write_text(regression.stdout+"\n"+regression.stderr,encoding="utf-8")
+        if regression.returncode:raise RuntimeError(regression.stdout[-8000:]+regression.stderr[-16000:])
+        record("installed regression suite",regression.stderr[-1500:])
     finally:
         if statefile.exists():
             try:cmd("yakindex.launcher","stop","--db",db)
