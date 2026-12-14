@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a18",
+    "status": "preview",
+    "added": [
+      "Automatic SHA-256 source history on every index reconciliation, independent of AI; private external content objects and immutable revision manifests.",
+      "Localized recovery state and explicit completeness gaps."
+    ],
+    "fixed": [
+      "Corrupted display separators and missing-value labels; durable indexing queue and managed AGENTS workflow updates."
+    ],
+    "changed": [
+      "Complete automatic checkpoints include newer in-scope paths in restore previews; legacy inline content remains readable."
+    ]
+  },
+  {
     "version": "0.1.0a17",
     "status": "preview",
     "added": [

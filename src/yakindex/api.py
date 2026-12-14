@@ -14,10 +14,12 @@ from .workspace import now,uid
 def create_app(db,token,port=8765,ui_dir=None):
     if len(token)<32:raise ValueError("A random local API token is required")
     db=Path(db).resolve()
-    lock=threading.Lock();job_lock=threading.Lock();workers={};state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None,"phase":"STOPPED"}
+    lock=threading.Lock();state={"thread":None,"stop":None,"root_id":None,"error":None,"last_result":None,"phase":"STOPPED"}
+    from .jobs import QueueWorker
+    queue=QueueWorker(db)
     closing=threading.Event()
     def begin_shutdown():
-        closing.set()
+        closing.set();queue.stop.set()
         with lock:
             if state["stop"]:state["phase"]="STOPPING";state["stop"].set()
     def watch_status():
@@ -31,12 +33,13 @@ def create_app(db,token,port=8765,ui_dir=None):
         return watch_status()
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        begin_shutdown();stop_watch()
-        thread=state["thread"]
-        if thread:thread.join()
-        with job_lock:active=list(workers.values())
-        for worker in active:worker.join()
+        queue.start()
+        try:yield
+        finally:
+            begin_shutdown();stop_watch()
+            thread=state["thread"]
+            if thread:thread.join()
+            queue.close()
     app=FastAPI(title="YakIndex",version="1.0",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.begin_shutdown=begin_shutdown
     access=Access(db,[],"owner")
@@ -98,22 +101,9 @@ def create_app(db,token,port=8765,ui_dir=None):
         rid=body.get("root_id");jid=body.get("job_id");request_key=body.get("request_key")
         svc=Service(db)
         try:
-            with job_lock:
-                if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
-                svc.root(rid)
-                job=jobs.status(svc,rid,jid) if jid else jobs.enqueue(svc,rid,request_key)
-                jid=job["id"]
-                if job["state"]=="QUEUED" and jid not in workers:
-                    def worker():
-                        local=None
-                        try:
-                            local=Service(db);jobs.refresh(local,rid,job_id=jid)
-                        finally:
-                            if local:local.close()
-                            with job_lock:workers.pop(jid,None)
-                    thread=threading.Thread(target=worker,name="YakIndexJob",daemon=False)
-                    workers[jid]=thread;thread.start()
-                return job
+            if closing.is_set():raise HTTPException(503,"YakIndex is shutting down")
+            svc.root(rid)
+            return jobs.status(svc,rid,jid) if jid else jobs.enqueue(svc,rid,request_key)
         except (ValueError,KeyError,OSError) as exc:raise HTTPException(400,str(exc))
         finally:svc.close()
     @app.post("/api/v1/register")

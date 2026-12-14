@@ -84,10 +84,14 @@ def build(access):
         return access.call("work_audit",root_id,limit=limit)
     @m.tool()
     def yakindex_index_refresh(root_id:str,defer:bool=False,job_id:str|None=None,request_key:str|None=None)->dict:
-        """Refresh the derived index of a granted project. Requires write or review role; does not modify source files."""
+        """Refresh a granted project. defer=true queues durable local work; poll job_status with the same root or discover jobs with job_list. COMPLETE here means technical scan only. Requires write or review."""
         return access.call("index_refresh",root_id,defer=defer,job_id=job_id,request_key=request_key)
     @m.tool()
     def yakindex_job_status(root_id:str,job_id:str)->dict:return access.call("job_status",root_id,job_id=job_id)
+    @m.tool()
+    def yakindex_job_list(root_id:str,limit:int=50,offset:int=0)->dict:
+        """Discover durable jobs for a granted root, including after reconnect."""
+        return access.call("job_list",root_id,limit=limit,offset=offset)
     @m.tool()
     def yakindex_job_cancel(root_id:str,job_id:str)->dict:return access.call("job_cancel",root_id,job_id=job_id)
     @m.tool()
@@ -135,13 +139,16 @@ def main():
     from .access import DEFAULT_MCP_ROLE
     if a.role is None:a.role=DEFAULT_MCP_ROLE
     from .lifecycle import Session,DrainingAccess
+    from .jobs import QueueWorker
+    queue=QueueWorker(a.db,a.root if a.role!="read" else [])
     gate=DrainingAccess(Access(a.db,a.root,a.role));server=build(gate)
     if a.transport=="stdio":
         with Session(a.db,"stdio") as session:
             # The SDK's stdin reader may be blocked in an external pipe. Stop
             # admission and drain DB work, then exit this owned child only.
-            def stop():gate.drain();os._exit(0)
-            session.monitor(stop);server.run("stdio")
+            def stop():queue.stop.set();gate.drain();queue.close();os._exit(0)
+            with queue:
+                session.monitor(stop);server.run("stdio")
     else:
         token=os.environ.get("YAKINDEX_MCP_TOKEN","")
         if len(token)<32:raise SystemExit("Set a random YAKINDEX_MCP_TOKEN (32+ characters)")
@@ -149,6 +156,7 @@ def main():
         app=server.streamable_http_app(host="127.0.0.1",max_sessions=16,max_request_body_size=131072)
         with Session(a.db,"standalone-mcp",a.port) as session:
             listener=uvicorn.Server(uvicorn.Config(Bearer(app,token,a.port),host="127.0.0.1",port=a.port,log_level="warning"))
-            def stop():gate.drain();listener.should_exit=True
-            session.monitor(stop);listener.run()
+            def stop():queue.stop.set();gate.drain();queue.close();listener.should_exit=True
+            with queue:
+                session.monitor(stop);listener.run()
 if __name__=="__main__":main()

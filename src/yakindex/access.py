@@ -5,7 +5,7 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+READ={"work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
 WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
 REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore"}
 class Access:
@@ -112,6 +112,7 @@ class Access:
                     basis=semantics.revision(svc,rid)
                 elif op=="index_refresh":result=jobs.refresh(svc,rid,args.get("defer",False),args.get("job_id"),args.get("request_key"));basis=semantics.revision(svc,rid)
                 elif op=="job_status":result=jobs.status(svc,rid,args["job_id"])
+                elif op=="job_list":result=jobs.list_jobs(svc,rid,args.get("limit",50),args.get("offset",0))
                 elif op=="job_cancel":result=jobs.cancel(svc,rid,args["job_id"])
                 elif op=="export":
                     import json,hashlib

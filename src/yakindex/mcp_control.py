@@ -76,8 +76,11 @@ def _serve(db,session):
                 await send({'type':'http.response.start','status':code,'headers':[(b'content-type',b'application/json')]});await send({'type':'http.response.body','body':json.dumps(data).encode()});return
             await app(scope,receive,send)
         server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',access_log=False,proxy_headers=False,timeout_graceful_shutdown=5));
-        def stop():gate.drain();server.should_exit=True
-        session.monitor(stop);server.run()
+        from .jobs import QueueWorker
+        queue=QueueWorker(db,c['roots'] if c['role']!='read' else [])
+        def stop():queue.stop.set();gate.drain();queue.close();server.should_exit=True
+        with queue:
+            session.monitor(stop);server.run()
     finally:
         if load(rp)==s:rp.unlink(missing_ok=True)
 def start(db):

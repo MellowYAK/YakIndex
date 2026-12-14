@@ -52,7 +52,9 @@ def snapshot(db,rid=None):
             eligible=c.execute("SELECT count(*) FROM asset WHERE root_id=? AND status='present' AND kind='source' AND size<=2000000",(key,)).fetchone()[0]
             reviewed=c.execute("SELECT count(*) FROM asset a WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND a.size<=2000000 AND (SELECT v.state FROM analysis_coverage v WHERE v.root_id=a.root_id AND v.asset_id=a.id AND v.sha256=a.sha256 ORDER BY v.rowid DESC LIMIT 1) IN ('COMPLETE','NO_CAPABILITY')",(key,)).fetchone()[0]
             from .jobs import latest
-            projects.append({"latest_job":latest(c,key),"root_id":key,"project_id":r["project_id"],"path":r["path"],"active":active,"last_scan":last,"generation":g,"changes":changes,"last_semantic":sem,"last_annotation":ann,"last_coverage":cov,"eligible_sources":eligible,"reviewed_current_hashes":reviewed,"pending_coverage":eligible-reviewed})
+            from .recovery import revision_status
+            recovery=revision_status(c,key) if c.execute("PRAGMA user_version").fetchone()[0]>=13 else {"state":"NOT_CAPTURED"}
+            projects.append({"recovery":recovery,"latest_job":latest(c,key),"root_id":key,"project_id":r["project_id"],"path":r["path"],"active":active,"last_scan":last,"generation":g,"changes":changes,"last_semantic":sem,"last_annotation":ann,"last_coverage":cov,"eligible_sources":eligible,"reviewed_current_hashes":reviewed,"pending_coverage":eligible-reviewed})
         return {"state":"RUNNING" if running else "UNCONFIRMED" if uncertain else "RECENT_UPDATE" if recent else "IDLE","projects":projects,"running":running,"unconfirmed":uncertain,"note":"Running is process-liveness plus persisted start record; no claim of AI work outside YakIndex. Coverage is explicit current-hash review."}
     finally:c.close()
 

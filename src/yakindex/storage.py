@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==12:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==13:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -92,7 +92,13 @@ def connect(db):
             c.execute("CREATE UNIQUE INDEX index_job_request ON index_job(root_id,request_key) WHERE request_key IS NOT NULL")
             c.execute("PRAGMA user_version=12")
             version=12
-        if version!=12:
+        if version==12:
+            c.execute("ALTER TABLE source_object ADD COLUMN storage TEXT NOT NULL DEFAULT 'inline'")
+            c.execute("CREATE TABLE source_revision(checkpoint_id TEXT PRIMARY KEY REFERENCES source_checkpoint(id),root_id TEXT NOT NULL REFERENCES root(id),revision INTEGER NOT NULL,summary TEXT NOT NULL)")
+            c.execute("CREATE INDEX source_revision_root ON source_revision(root_id,revision)")
+            c.execute("PRAGMA user_version=13")
+            version=13
+        if version!=13:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

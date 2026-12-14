@@ -1,5 +1,7 @@
 # YakIndex universal agent workflow
 
+Rule 1 - No hard-coded user-facing text. All labels, buttons, headings, placeholders, tooltips, notifications, validation/error messages and accessibility text must use the project's centralized localization (i18n) resources, including the default language. Use stable keys and UTF-8; preserve interpolation and RTL. Keep protocol identifiers, technical data and nonlinguistic icons separate. Never substitute question marks for missing translations or silently fall back to a damaged string. Validate dictionary key parity, encoding, and rendered UI in every supported language before release. Apply this rule to web, desktop, tray and any new interface. For projects without an i18n system, introduce a suitable centralized resource for new or changed UI text; do not rewrite unrelated code without authorization.
+
 Copy this document into project instructions, AGENTS.md, or the first chat message. It is independent of the AI provider and operating system. Instructions alone cannot connect an MCP server or grant filesystem access.
 
 ## Local-heavy / semantic-only handoff
@@ -55,3 +57,8 @@ Run `yakindex agent-init ROOT_ID` once as the local owner to append a marked wor
 
 ## Incremental project requirements
 Use inventory_list before adding dependencies, applications, services, configuration or versions. The local index parses allowlisted manifests and project-local package metadata only when SHA-256 changes. Use inventory_put with the current record fingerprint to annotate missing role, installation/upgrade/recovery instructions and capability links; do not store credentials or environment values. Record observed requirements separately from verified installation. installation_manifest exports the current known requirements, dependency order and unresolved gaps; never treat it as a completed install. Search existing documentation and capability records before requesting external AI interpretation.
+
+Durable indexing: defer=true submits local technical work, not a completed task. An active API or authorized MCP host drains the queue; use job_status with the original root ID, or job_list after reconnect. Inspect work_audit after technical completion; review/semantic gaps persist independently of the client. UNCONFIRMED requires investigation, not automatic replay. Never equate technical COMPLETE with total project completion.
+
+## Automatic SHA-256 source history
+Every completed local index reconciliation captures an immutable in-scope source revision automatically, including when no AI or supervisor is connected. Identical bytes are stored once in the private database-adjacent .objects directory; older inline objects remain readable. Use project_status or activity to inspect recovery state, checkpoint ID, gaps and exclusions; COMPLETE refers only to indexed regular files within limits, not runtime verification. Use checkpoints_list and checkpoint_compare to preview an AUTO_PROJECT revision (including removal of newer in-scope files), or a CAPABILITY checkpoint for exact linked files. Restore only with explicit owner confirmation and review role. Back up both SQLite and its .objects directory; do not delete referenced objects. A watcher is needed to capture changes between manual scans; uncaptured intermediate bytes cannot be recovered.

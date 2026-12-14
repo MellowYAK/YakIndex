@@ -2,16 +2,22 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
-## 0.1.0a17 ? preview
+## 0.1.0a18 - preview
+
+- Automatic SHA-256 deduplicated source history on every index reconciliation, independent of AI. Private external objects, immutable revision manifests, explicit recovery gaps, legacy inline compatibility.
+- Complete automatic revision comparison and confirmed restore, including newer in-scope paths. Localized recovery status and agent instructions.
+- Durable indexing queue, managed AGENTS updates and localization corruption guard.
+
+## 0.1.0a17 - preview
 
 - Local-heavy work preparation and compact semantic gap audit, shared by CLI, MCP and API.
 - Explicit local developer / external brain fallback and verification workflow.
 
-## 0.1.0a16 ? preview
+## 0.1.0a16 - preview
 
 - Default new authenticated MCP setups to read + write. Preserve existing saved roles and explicit read-only choices.
 
-## 0.1.0a15 ? preview
+## 0.1.0a15 - preview
 
 - Allow index refresh for write-role clients within existing root scope. Read-only and review-only boundaries remain intact.
 - Report current and required role on denied operations and expose allowed operations in MCP usage.
@@ -31,13 +37,13 @@ Product releases and intermediate development checkpoints. Actual installation d
 - Optional trusted local read-only MCP access, requiring explicit owner confirmation and no public origin.
 - Independent HTTP transport profiles, legacy SSE, bearer-only and API-key modes, public/confidential client registration and public Client ID Metadata Documents.
 
-## 0.1.0a12 ? preview
+## 0.1.0a12 - preview
 
 - Verified Exit: stop the API, managed and registered standalone MCP/API sessions and filesystem watchers for the selected database.
 - Drain admitted work, verify owned PIDs and actual listener closure, and keep the tray visible if shutdown is unconfirmed.
 - Preserve data, queued job records, port settings and credentials. External applications and tunnels are not terminated.
 
-## 0.1.0a11 ? preview
+## 0.1.0a11 - preview
 
 - Manual or random available ports in Settings and Windows tray for local UI/API and MCP HTTP.
 - Saved versus running endpoint, conflict checks, persisted selection and MCP token/scope preservation.
@@ -49,12 +55,12 @@ Product releases and intermediate development checkpoints. Actual installation d
 - Visible action feedback, durable queued/running jobs, input deduplication, event-driven watcher with periodic audit, and localized inventory screens.
 - Schema 12; no new independent index. Unknown software and compatibility remain explicit gaps.
 
-## 0.1.0a9 ? preview
+## 0.1.0a9 - preview
 
 - Native Windows executable tray and CMD installation/launch; no PowerShell execution-policy changes.
 - Safe recovery of orphaned runtime records after reboot.
 
-## 0.1.0a8 ? preview
+## 0.1.0a8 - preview
 
 ### Added
 
@@ -69,7 +75,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - Includes a7 graph explorer and activity monitoring.
 
-## 0.1.0a7 ? intermediate build
+## 0.1.0a7 - intermediate build
 
 ### Added
 
@@ -85,7 +91,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - Schema 11; built locally, not deployed as a public release.
 
-## 0.1.0a6 ? published preview
+## 0.1.0a6 - published preview
 
 ### Added
 
@@ -99,7 +105,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - HTTP MCP is off by default.
 
-## 0.1.0a5 ? published preview
+## 0.1.0a5 - published preview
 
 ### Added
 
@@ -113,7 +119,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - Schema 10; first installed YakRelay semantic pilot.
 
-## 0.1.0a4 ? development
+## 0.1.0a4 - development
 
 ### Added
 
@@ -123,7 +129,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - Development source, not a published release.
 
-## 0.1.0a3 ? published preview
+## 0.1.0a3 - published preview
 
 ### Added
 
@@ -133,7 +139,7 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 - Initial cross-platform preview acceptance.
 
-## 0.1.0a1 ? early build
+## 0.1.0a1 - early build
 
 ### Added
 

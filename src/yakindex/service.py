@@ -4,7 +4,7 @@ from collections import Counter
 from .inventory import scan,language
 from .workspace import now,uid,git_meta,register
 from .storage import connect
-from . import graph,semantics,ledger
+from . import graph,semantics,ledger,recovery
 
 class Service:
     def __init__(self,db):
@@ -28,7 +28,7 @@ class Service:
             result=self._index(rid)
         except BaseException as exc:
             self.conn.rollback();activity.finish(self,ident,"FAILED",{"error":str(exc)[:1000]});raise
-        activity.finish(self,ident,"PARTIAL" if result["graph"]["state"]=="stale" else "COMPLETE",result)
+        activity.finish(self,ident,"PARTIAL" if result["graph"]["state"]=="stale" or result["recovery"]["state"]=="PARTIAL" else "COMPLETE",result)
         return result
     def _index(self,rid):
         c=self.conn
@@ -93,14 +93,16 @@ class Service:
             prior_gen=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
             prior_graph=graph.status(c,rid)
             if prior_gen and not dependency_stats["record_changes"] and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
+                recovery_result=recovery.capture_revision(self,rid,prior_gen["revision"],observed)
                 c.commit()
-                return {"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
+                return {"recovery":recovery_result,"root_id":rid,"revision":prior_gen["revision"],"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":{"state":"unchanged","graph_revision":prior_graph["head"]["revision"]}}
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             semantics.invalidate(c,rid,rev)
             ledger.invalidate(c,rid)
+            recovery_result=recovery.capture_revision(self,rid,rev,observed)
             c.commit()
-            return {"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result}
+            return {"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result}
         except BaseException:
             c.rollback()
             raise
@@ -113,7 +115,7 @@ class Service:
     def status(self,rid):
         root=dict(self.root(rid))
         g=self.conn.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
-        return {"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True))),"languages":dict(Counter(x["language"] or "Unknown" for x in self.assets(rid) if x["kind"]=="source" and x["status"]=="present"))}
+        return {"recovery":recovery.revision_status(self.conn,rid),"root":root,"generation":dict(g) if g else None,"inventory":dict(Counter(x["status"] for x in self.assets(rid,True))),"languages":dict(Counter(x["language"] or "Unknown" for x in self.assets(rid) if x["kind"]=="source" and x["status"]=="present"))}
 
     def file_read(self,rid,asset_id,start=1,end=100):
         if not 1<=start<=end or end-start>=500:raise ValueError("Invalid line range")

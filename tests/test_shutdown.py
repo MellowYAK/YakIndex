@@ -48,8 +48,17 @@ class ShutdownTest(unittest.TestCase):
     self.assertEqual(ctl.status(db)["state"],"STOPPED");self.assertEqual(launch("status")["state"],"STOPPED")
     with sqlite3.connect(db) as c:
      self.assertEqual(c.execute("pragma integrity_check").fetchone()[0],"ok")
-     self.assertIn(c.execute("select state from index_job where id=?",(job["id"],)).fetchone()[0],{"COMPLETE","PARTIAL","FAILED"})
+     queued_state=c.execute("select state from index_job where id=?",(job["id"],)).fetchone()[0]
+     self.assertIn(queued_state,{"QUEUED","COMPLETE","PARTIAL","FAILED"})
      self.assertGreaterEqual(c.execute("select count(*) from fs_event where event_type='session_stop'").fetchone()[0],2)
+    if queued_state=="QUEUED":
+     launch("start")
+     def completed():
+      with sqlite3.connect(db) as c:
+       return c.execute("select state from index_job where id=?",(job["id"],)).fetchone()[0] in {"COMPLETE","PARTIAL"}
+     until(completed)
+     self.assertEqual(launch("stop")["state"],"STOPPED")
+     self.assertTrue(lifecycle.port_closed(ep))
     print("SHUTDOWN PASS",result,"foreign listener unchanged; database integrity OK")
    finally:
     try:lifecycle.shutdown(db,timeout=20)
