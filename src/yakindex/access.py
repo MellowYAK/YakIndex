@@ -5,9 +5,9 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"request_audit","work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
-WRITE={"work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
-REVIEW={"analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
+READ={"feature_search","feature_list","feature_get","feature_status","feature_reconcile","feature_suggest","feature_history","feature_roadmap","request_audit","work_audit","inventory_list","inventory_history","installation_manifest","activity","projects_list","project_status","files_list","file_read","search","graph_query","impact","capabilities_list","capability_get","analysis_list","export","job_status","job_list","version_history","asset_history","file_events","analysis_plan","transient_list","catalog_search","catalog_plan","catalog_get","catalog_pending","checkpoints_list","checkpoint_compare","restore_events"}
+WRITE={"feature_create","feature_update","feature_link","work_prepare","index_refresh","inventory_put","analysis_next","analysis_submit","evidence_record","catalog_submit"}
+REVIEW={"feature_merge","analysis_review","job_cancel","version_record","defect_record","repair_record","coverage_record","catalog_review","checkpoint_create","checkpoint_restore","checkpoint_pin"}
 OWNER={"retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
@@ -77,7 +77,23 @@ class Access:
             else:
                 if not rid or (rid not in self.roots and self.role!="owner"):raise ValueError("Root outside granted scope")
                 project=svc.root(rid)["project_id"];basis=semantics.revision(svc,rid)
-                if op=="request_audit":
+                if op.startswith("feature_"):
+                    from . import future_features as f
+                    fid=args.get("feature_id");limit=args.get("limit",50);offset=args.get("offset",0)
+                    actor=args.get("actor","authorized-"+self.role)
+                    if op=="feature_create":result=f.create(svc,rid,args["original"],args.get("title"),args.get("source","USER"),args.get("source_ref",""),args.get("priority","UNSPECIFIED"),args.get("allow_duplicate",False),actor)
+                    elif op=="feature_update":result=f.update(svc,rid,fid,args["changes"],args["expected_revision"],actor,self.role in {"review","owner"})
+                    elif op=="feature_link":result=f.link(svc,rid,fid,args["kind"],args["target_id"],args["expected_revision"],args.get("requirement_id",""),args.get("sha256",""),args.get("note",""),actor)
+                    elif op=="feature_merge":result=f.merge(svc,rid,args["source_id"],args["target_id"],args["source_revision"],args["target_revision"],args["reason"],actor)
+                    elif op in {"feature_list","feature_search"}:result=f.listing(svc,rid,args.get("state"),args.get("query",""),limit,offset)
+                    elif op=="feature_get":result=f.get(svc,rid,fid)
+                    elif op=="feature_status":result=f.status(svc,rid,fid)
+                    elif op=="feature_history":result=f.history(svc,rid,fid,limit,offset)
+                    elif op=="feature_reconcile":result=f.reconcile(svc,rid,fid,limit,offset)
+                    elif op=="feature_roadmap":result=f.roadmap(svc,rid,limit,offset)
+                    elif op=="feature_suggest":result=f.suggest(svc,rid,args.get("query",""),limit)
+                    else:raise ValueError("FEATURE_UNKNOWN_OPERATION")
+                elif op=="request_audit":
                     from .request_audit import listing
                     result=listing(svc,rid,args.get("limit",50),args.get("offset",0))
                 elif op=="project_status":
