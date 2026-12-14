@@ -3,14 +3,17 @@
     "version": "0.1.0a22",
     "status": "candidate",
     "added": [
-      "Cached Python AST symbol deltas with hash-bound history and explicit unknown results.",
-      "Durable technical job and semantic batch leases, fencing, request correlation and reconciliation."
+      "Versioned Python AST and 23 installed Tree-sitter grammar adapters, hash-bound symbol history, bounded import and call hints and explicit syntax limitations.",
+      "Durable technical job and semantic batch leases, fencing, disjoint claims, bounded recovery, request correlation and reconciliation.",
+      "Localized Work Center delta and lease summaries; evidence-aware feature duplicate hints and owner-configurable diagnostic rotation."
     ],
     "fixed": [
-      "Role-scoped MCP registry and contract fingerprint."
+      "Role-scoped MCP registry and contract fingerprint.",
+      "Preserve and invalidate historical coverage appropriately on path changes; avoid overlapping active semantic claims."
     ],
     "changed": [
-      "Additive database migration; no automatic semantic approval or runtime proof."
+      "Additive database migration; no automatic semantic approval or runtime proof.",
+      "Unsupported syntax, parse errors and ambiguous declarations remain explicit unknown or review-required; no runtime certification."
     ]
   },
   {

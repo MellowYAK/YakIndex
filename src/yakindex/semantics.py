@@ -24,7 +24,16 @@ def _event(s,rid,kind,obj,actor,data):
     s.conn.execute("INSERT INTO semantic_event VALUES(?,?,?,?,?,?,?)",(uid(),rid,kind,obj,actor,_json(data),now()))
 
 def coverage_current(s,rid):
-    return {(r["asset_id"],r["sha256"]):dict(r) for r in s.conn.execute("SELECT * FROM analysis_coverage WHERE root_id=? ORDER BY rowid",(rid,))}
+    rows=s.conn.execute("""SELECT x.*,a.path AS current_path,
+        (SELECT max(h.observed_at) FROM asset_history h WHERE h.asset_id=x.asset_id AND h.event='renamed_physical_identity_and_hash') AS last_rename
+        FROM analysis_coverage x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? ORDER BY x.rowid""",(rid,))
+    out={}
+    for row in rows:
+        entry=dict(row)
+        if entry["last_rename"] and entry["last_rename"]>entry["recorded_at"]:
+            entry["historical_state"]=entry["state"];entry["state"]="STALE"
+        out[(entry["asset_id"],entry["sha256"])]=entry
+    return out
 def coverage_record(s,rid,aid,sha256,state,note,actor):
     if state not in {"COMPLETE","PARTIAL","NO_CAPABILITY"} or not isinstance(note,str) or not note.strip() or len(note)>4000:raise ValueError("Explicit coverage state and review note required")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
@@ -41,15 +50,18 @@ def coverage_record(s,rid,aid,sha256,state,note,actor):
         c.commit();return entry
     except BaseException:c.rollback();raise
 def _pending_assets(eligible,covered,reviews):
-    pending=[a for a in eligible.values() if reviews.get((a["id"],a["sha256"]),{}).get("state") not in {"COMPLETE","NO_CAPABILITY"}]
+    def needs(a):
+        key=(a["id"],a["sha256"]);state=reviews.get(key,{}).get("state")
+        return not ((state=="COMPLETE" and key in covered) or (state=="NO_CAPABILITY" and key not in covered))
+    pending=[a for a in eligible.values() if needs(a)]
     return sorted(pending,key=lambda a:((a["id"],a["sha256"]) in covered,a["path"]))
 
 def analysis_plan(s,rid,max_files=6,asset_ids=None):
     """Prepare bounded local metadata; external clients fetch code only as needed."""
     if not 1<=max_files<=8:raise ValueError("max_files must be 1..8")
     c=s.conn;basis=revision(s,rid)
-    eligible={a["id"]:a for a in s.assets(rid) if a["status"]=="present" and a["kind"]=="source" and a["size"]<=2000000}
-    covered={(r["asset_id"],r["sha256"]) for r in c.execute("SELECT ca.asset_id,ca.sha256 FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=?",(rid,))}
+    eligible={a["id"]:a for a in s.assets(rid) if a["status"]=="present" and a["kind"]=="source" and a["sha256"] and a["size"] is not None and a["size"]<=2000000}
+    covered={(r["asset_id"],r["sha256"]) for r in c.execute("SELECT ca.asset_id,ca.sha256 FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=? AND cap.semantic_state='CONFIRMED'",(rid,))}
     if asset_ids is not None and (len(asset_ids)>max_files or len(set(asset_ids))!=len(asset_ids) or any(a not in eligible for a in asset_ids)):raise ValueError("Invalid selected IDs")
     reviews=coverage_current(s,rid)
     candidates=_pending_assets(eligible,covered,reviews)
@@ -61,7 +73,9 @@ def analysis_plan(s,rid,max_files=6,asset_ids=None):
         caps=[dict(r) for r in c.execute("SELECT cap.id,cap.name,cap.semantic_state,ca.sha256 AS mapped_hash FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=? AND ca.asset_id=? ORDER BY cap.name LIMIT 20",(rid,aid))]
         symbols=[dict(r) for r in c.execute("SELECT id,label,source_file FROM graph_node WHERE root_id=? AND asset_id=? ORDER BY label LIMIT 24",(rid,aid))]
         related=[dict(r) for r in c.execute("""SELECT DISTINCT n.asset_id,n.label,n.source_file,e.relation FROM graph_node n JOIN graph_edge e ON e.root_id=n.root_id AND (e.source=n.id OR e.target=n.id) JOIN graph_node own ON own.root_id=e.root_id AND (own.id=e.source OR own.id=e.target) WHERE n.root_id=? AND own.asset_id=? AND n.asset_id IS NOT NULL AND n.asset_id<>? ORDER BY n.source_file,n.label LIMIT 20""",(rid,aid,aid))]
-        items.append({"asset_id":aid,"path":a["path"],"sha256":a["sha256"],"size":a["size"],"reason":"changed_since_mapping" if caps and (aid,a["sha256"]) not in covered else "already_linked_context" if (aid,a["sha256"]) in covered else "new_or_unmapped","coverage":reviews.get((aid,a["sha256"]),{}).get("state","NOT_REVIEWED"),"existing_capabilities":caps,"symbols":symbols,"related_symbols":related,"delta":semantic_delta.context(c,rid,aid,a["sha256"],a["path"])})
+        annotations=[dict(r) for r in c.execute("SELECT sha256,category,summary,tags,aliases,state FROM asset_annotation WHERE root_id=? AND asset_id=? AND state='CONFIRMED' ORDER BY rowid DESC LIMIT 3",(rid,aid))]
+        features=[dict(r) for r in c.execute("""SELECT DISTINCT f.id,f.number,f.title,f.state FROM future_feature f JOIN future_feature_link l ON l.feature_id=f.id WHERE f.root_id=? AND ((l.kind='ASSET' AND l.target_id=?) OR (l.kind='CAPABILITY' AND l.target_id IN (SELECT capability_id FROM capability_asset WHERE asset_id=?))) ORDER BY f.number LIMIT 12""",(rid,aid,aid))]
+        items.append({"annotations":annotations,"related_features":features,"next_step":"REVIEW_CHANGED_SYMBOLS_AND_EXACT_SOURCE_ANCHORS","asset_id":aid,"path":a["path"],"sha256":a["sha256"],"size":a["size"],"reason":"changed_since_mapping" if caps and (aid,a["sha256"]) not in covered else "already_linked_context" if (aid,a["sha256"]) in covered else "new_or_unmapped","coverage":reviews.get((aid,a["sha256"]),{}).get("state","NOT_REVIEWED"),"existing_capabilities":caps,"symbols":symbols,"related_symbols":related,"delta":semantic_delta.context(c,rid,aid,a["sha256"],a["path"])})
     return {"basis_revision":basis,"eligible_source_count":len(eligible),"unlinked_current_hash_count":sum((a["id"],a["sha256"]) not in covered for a in eligible.values()),"pending_review_count":len(candidates),"items":items,"limits":"Current-hash links do not prove exhaustive semantic coverage. Static relationships may be incomplete. Read exact source anchors; related unchanged code is context, not automatically reanalyzed."}
 
 def _lease(c,batch,claim_id,lease_seconds):
@@ -99,15 +113,15 @@ def next_batch(s,rid,max_files=6,asset_ids=None,batch_id=None,claim_id=None,leas
         basis=revision(s,rid)
         if not basis:raise ValueError("Index before analysis")
         c.execute("UPDATE analysis_batch SET state='STALE' WHERE root_id=? AND basis<>? AND state IN ('PENDING','SUBMITTED')",(rid,basis))
-        eligible={a["id"]:a for a in s.assets(rid) if a["status"]=="present" and a["kind"]=="source" and a["size"]<=2000000}
+        eligible={a["id"]:a for a in s.assets(rid) if a["status"]=="present" and a["kind"]=="source" and a["sha256"] and a["size"] is not None and a["size"]<=2000000}
         if asset_ids is not None and any(a not in eligible for a in asset_ids):raise ValueError("Asset outside scope or ineligible")
-        covered={(r["asset_id"],r["sha256"]) for r in c.execute("SELECT ca.asset_id,ca.sha256 FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=?",(rid,))}
+        covered={(r["asset_id"],r["sha256"]) for r in c.execute("SELECT ca.asset_id,ca.sha256 FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=? AND cap.semantic_state='CONFIRMED'",(rid,))}
         seconds=lease_seconds if lease_seconds is not None else int(os.environ.get("YAKINDEX_SEMANTIC_LEASE_SECONDS","300"))
         # Explicit resume can address a submitted batch as well. Implicit
         # selection never opens overlapping work on already reserved hashes.
         open_rows=c.execute("SELECT * FROM analysis_batch WHERE root_id=? AND basis=? AND state IN ('PENDING','SUBMITTED') ORDER BY rowid",(rid,basis)).fetchall()
         if batch_id and not any(b["id"]==batch_id for b in open_rows):raise ValueError("BATCH_OUTSIDE_SCOPE")
-        reserved=set()
+        reserved=set();busy=False
         for pending in open_rows:
             saved=json.loads(pending["assets"])
             if not all(a["id"] in eligible and eligible[a["id"]]["sha256"]==a["sha256"] and eligible[a["id"]]["path"]==a["path"] for a in saved):
@@ -116,7 +130,12 @@ def next_batch(s,rid,max_files=6,asset_ids=None,batch_id=None,claim_id=None,leas
             ids={a["id"] for a in saved};reserved.update(ids)
             matching=(pending["id"]==batch_id if batch_id else (bool(ids.intersection(asset_ids)) if asset_ids is not None else pending["state"]=="PENDING"))
             if not matching:continue
-            lease=_lease(c,pending,claim_id,seconds)
+            if pending["lease_owner"] and pending["lease_expires_at"] and datetime.fromisoformat(pending["lease_expires_at"])>datetime.now(timezone.utc) and claim_id is None and not batch_id and asset_ids is None:
+                busy=True;continue
+            try:lease=_lease(c,pending,claim_id,seconds)
+            except ValueError as exc:
+                if str(exc)!="LEASE_ACTIVE" or batch_id or asset_ids is not None:raise
+                busy=True;continue
             c.commit()
             result={"batch_id":pending["id"],"basis_revision":basis,"assets":saved,"state":pending["state"],"resumed":True,**lease}
             if len(saved)<=max_files:result["plan"]=analysis_plan(s,rid,max_files,[a["id"] for a in saved])
@@ -125,7 +144,7 @@ def next_batch(s,rid,max_files=6,asset_ids=None,batch_id=None,claim_id=None,leas
         chosen=[eligible[i] for i in asset_ids if i not in reserved] if asset_ids is not None else [a for a in _pending_assets(eligible,covered,coverage_current(s,rid)) if a["id"] not in reserved][:max_files]
         chosen=[{k:a[k] for k in ("id","path","sha256","size")} for a in chosen]
         if not chosen:
-            c.commit();return {"state":"WAITING_FOR_REVIEW" if reserved else "COMPLETE","basis_revision":basis,"assets":[],"plan":analysis_plan(s,rid,max_files)}
+            c.commit();return {"state":"WAITING_FOR_CLIENT" if busy else "WAITING_FOR_REVIEW" if reserved else "COMPLETE","basis_revision":basis,"assets":[],"plan":analysis_plan(s,rid,max_files)}
         digest=_json(chosen)
         old=c.execute("SELECT * FROM analysis_batch WHERE root_id=? AND basis=? AND assets=? AND state='PENDING'",(rid,basis,digest)).fetchone()
         bid=old["id"] if old else uid()

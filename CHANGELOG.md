@@ -4,7 +4,10 @@ Product releases and intermediate development checkpoints. Actual installation d
 
 ## 0.1.0a22 - candidate
 
-- Incremental Python symbol deltas, durable leases and fencing for technical jobs and semantic batches.
+- Incremental versioned Python AST and 23 installed Tree-sitter language adapters (including TSX and conservative C/C++ header parsing); changed symbols, signatures, parent scopes and bounded import/call hints.
+- Durable leases, disjoint semantic claims, fencing, and bounded recovery of demonstrably unpublished local index jobs.
+- Preserve historical coverage reviews across renames; compact existing annotation and feature context, evidence-aware duplicate hints.
+- Localized Work Center delta/lease summaries and owner-configurable diagnostic rotation and request metadata retention.
 - Role-scoped discovery, request correlation and Project Brain evidence reconciliation.
 - Additive schema migration; unsupported parsing remains unknown.
 

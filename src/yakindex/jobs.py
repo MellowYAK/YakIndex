@@ -92,6 +92,15 @@ def check_fence(c,rid,fence):
     if not c.execute("SELECT 1 FROM index_job WHERE id=? AND root_id=? AND state='RUNNING' AND lease_owner=? AND lease_generation=?",(jid,rid,owner,generation)).fetchone():
         raise ValueError("LEASE_FENCED")
 
+def heartbeat(c,rid,fence):
+    if fence is None:return
+    check_fence(c,rid,fence)
+    jid,owner,generation=fence
+    at=now()
+    seconds=int(os.environ.get("YAKINDEX_JOB_LEASE_SECONDS","300"))
+    until=(datetime.fromisoformat(at)+timedelta(seconds=seconds)).isoformat()
+    c.execute("UPDATE index_job SET heartbeat_at=?,lease_expires_at=? WHERE id=? AND root_id=? AND lease_owner=? AND lease_generation=?",(at,until,jid,rid,owner,generation))
+
 def publish(c,rid,fence,result):
     if fence is None:return
     check_fence(c,rid,fence)
@@ -137,11 +146,22 @@ class QueueWorker:
                     if not self.roots:return
                     params=tuple(sorted(self.roots))
                     where=" AND root_id IN ("+",".join("?" for _ in params)+")"
-                running=c.execute("SELECT id,root_id,runner_pid,lease_generation FROM index_job WHERE state='RUNNING'"+where,params).fetchall()
+                running=c.execute("SELECT id,root_id,runner_pid,lease_generation,lease_owner,attempt,basis_revision FROM index_job WHERE state='RUNNING'"+where,params).fetchall()
                 for row in running:
                     if absent(row["runner_pid"]):
                         with c:
-                            c.execute("UPDATE index_job SET state='UNCONFIRMED',finished_at=?,result=?,lease_owner=NULL,lease_expires_at=NULL,lease_generation=lease_generation+1 WHERE id=? AND state='RUNNING' AND runner_pid=? AND lease_generation=?",(now(),json.dumps({"error":"RUNNER_EXITED_UNCONFIRMED"}),row["id"],row["runner_pid"],row["lease_generation"]))
+                            # A fenced local index job publishes its result and revision
+                            # atomically. Retry only if the owner process is gone and
+                            # no source generation was committed. Legacy/uncertain work
+                            # remains UNCONFIRMED; no external effect is replayed.
+                            basis=c.execute("SELECT coalesce(max(revision),0) FROM generation WHERE root_id=?",(row["root_id"],)).fetchone()[0]
+                            try:max_attempts=max(1,int(os.environ.get("YAKINDEX_JOB_MAX_ATTEMPTS","3")))
+                            except ValueError:max_attempts=3
+                            safe=bool(row["lease_owner"] and row["lease_generation"]>0 and row["basis_revision"]==basis and row["attempt"]<max_attempts)
+                            if safe:
+                                c.execute("UPDATE index_job SET state='QUEUED',started_at=NULL,finished_at=NULL,runner_pid=NULL,result=?,lease_owner=NULL,lease_expires_at=NULL,lease_generation=lease_generation+1 WHERE id=? AND state='RUNNING' AND runner_pid=? AND lease_generation=?",(json.dumps({"reason":"FENCED_LOCAL_TRANSACTION_NOT_PUBLISHED","previous_attempt":row["attempt"]}),row["id"],row["runner_pid"],row["lease_generation"]))
+                            else:
+                                c.execute("UPDATE index_job SET state='UNCONFIRMED',finished_at=?,result=?,lease_owner=NULL,lease_expires_at=NULL,lease_generation=lease_generation+1 WHERE id=? AND state='RUNNING' AND runner_pid=? AND lease_generation=?",(now(),json.dumps({"error":"RUNNER_EXITED_UNCONFIRMED"}),row["id"],row["runner_pid"],row["lease_generation"]))
                 # Do not take a second job for a root with a live runner.
                 row=c.execute("SELECT id,root_id FROM index_job WHERE state='QUEUED'"+where+" AND NOT EXISTS (SELECT 1 FROM index_job active WHERE active.root_id=index_job.root_id AND active.state='RUNNING') ORDER BY rowid LIMIT 1",params).fetchone()
                 if row and not self.stop.is_set() and not barrier(self.db).exists():

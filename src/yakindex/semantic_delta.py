@@ -3,9 +3,10 @@ import ast
 import hashlib
 import json
 import sys
-from . import recovery
+from . import recovery, syntax_delta
+from .inventory import language
 
-PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v1"
+PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v2"
 MAX_BYTES = 2_000_000
 SCHEMA = (
     """CREATE TABLE symbol_snapshot(root_id TEXT NOT NULL REFERENCES root(id),sha256 TEXT NOT NULL,parser TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(root_id,sha256,parser))""",
@@ -19,12 +20,16 @@ def encode(value):
 def fingerprint(node):
     return hashlib.sha256(ast.dump(node,include_attributes=False).encode()).hexdigest()
 
-def snapshot(c,rid,h,size,path):
+def parser_for(path):
+    return PARSER if language(path)=="Python" else syntax_delta.identity(path)
+
+def snapshot(c,rid,h,size,path,cache=True):
     if not h or size is None or size > MAX_BYTES:
         return {"state":"UNKNOWN","reason":"SOURCE_UNAVAILABLE_OR_LIMIT","symbols":{}}
-    if not path.lower().endswith(".py"):
+    parser=parser_for(path)
+    if not parser:
         return {"state":"UNKNOWN","reason":"PARSER_UNSUPPORTED","symbols":{}}
-    row=c.execute("SELECT payload FROM symbol_snapshot WHERE root_id=? AND sha256=? AND parser=?",(rid,h,PARSER)).fetchone()
+    row=c.execute("SELECT payload FROM symbol_snapshot WHERE root_id=? AND sha256=? AND parser=?",(rid,h,parser)).fetchone()
     if row:
         return json.loads(row[0])
     try:
@@ -35,6 +40,10 @@ def snapshot(c,rid,h,size,path):
     except (OSError,ValueError):
         # Missing objects may be repaired later; do not cache transient failures.
         return {"state":"UNKNOWN","reason":"SOURCE_OBJECT_UNAVAILABLE","symbols":{}}
+    if parser!=PARSER:
+        result=syntax_delta.parse(data,path)
+        if cache and result["state"]=="PARSED":c.execute("INSERT OR IGNORE INTO symbol_snapshot VALUES(?,?,?,?)",(rid,h,parser,encode(result)))
+        return result
     try:
         tree=ast.parse(data)
     except (SyntaxError,ValueError,UnicodeError,RecursionError):
@@ -54,33 +63,42 @@ def snapshot(c,rid,h,size,path):
                 sig=hashlib.sha256(encode([type(child).__name__,signature,[ast.dump(d,include_attributes=False) for d in child.decorator_list],[ast.dump(p,include_attributes=False) for p in getattr(child,"type_params",[])]]).encode()).hexdigest()
                 if name in symbols:
                     ambiguous.append(name)
-                symbols[name]={"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child)}
+                symbols[name]={"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child),"parents":list(parents)}
                 walk(child,(*parents,child.name))
             else:
                 walk(child,parents)
     try:
         walk(tree)
-        result={"state":"PARSED","symbols":symbols,"ambiguous":sorted(set(ambiguous)),"module_fingerprint":fingerprint(tree)}
+        result={"state":"PARSED","symbols":symbols,"ambiguous":sorted(set(ambiguous)),"module_fingerprint":fingerprint(tree),"language":"Python","symbol_coverage":"PARTIAL_STATIC_SYNTAX",
+                "imports":[{"kind":type(n).__name__,"start":n.lineno,"fingerprint":fingerprint(n)} for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom))][:128],
+                "call_hints":[{"target":ast.unparse(n.func)[:240],"start":n.lineno} for n in ast.walk(tree) if isinstance(n,ast.Call)][:128]}
     except RecursionError:
         return {"state":"UNKNOWN","reason":"PARSER_DEPTH","symbols":{}}
-    c.execute("INSERT OR IGNORE INTO symbol_snapshot VALUES(?,?,?,?)",(rid,h,PARSER,encode(result)))
+    if cache:c.execute("INSERT OR IGNORE INTO symbol_snapshot VALUES(?,?,?,?)",(rid,h,parser,encode(result)))
     return result
 
-def compare(c,rid,old,new):
+def compare(c,rid,old,new,cache=True):
     def valid(row):
         return row is not None and row["status"]=="present" and bool(row["sha256"])
     def side(row):
         if not valid(row):
             return {"state":"ABSENT" if row is None or row["status"]=="deleted" else "UNKNOWN","symbols":{}}
-        return snapshot(c,rid,row["sha256"],row["size"],row["path"])
+        return snapshot(c,rid,row["sha256"],row["size"],row["path"],cache=cache)
     before,after=side(old),side(new)
     result={"old_sha256":old["sha256"] if old else None,"new_sha256":new["sha256"] if new else None,
             "old_path":old["path"] if old else None,"new_path":new["path"] if new else None,
-            "parser":PARSER,"before":before["state"],"after":after["state"],"symbols":[],
+            "parser":parser_for(new["path"] if new else old["path"]),
+            "old_parser":parser_for(old["path"]) if old else None,"new_parser":parser_for(new["path"]) if new else None,"before":before["state"],"after":after["state"],"symbols":[],
             "runtime_verification":"NOT_RUN","review_required":True}
     if "UNKNOWN" in (before["state"],after["state"]):
         result.update(state="UNKNOWN",reason=before.get("reason") or after.get("reason") or "SOURCE_UNAVAILABLE")
         return result
+    if old and new and before["state"]==after["state"]=="PARSED" and result["old_parser"]!=result["new_parser"]:
+        result.update(state="IMPACT_REVIEW_REQUIRED",reason="PARSER_CHANGED");return result
+    result["import_hints"]={"old":before.get("imports",[]),"new":after.get("imports",[])}
+    result["call_hints"]={"old":before.get("call_hints",[]),"new":after.get("call_hints",[])}
+    result["symbol_coverage"]="PARTIAL_STATIC_SYNTAX"
+    result["unmapped_declarations"]={"old":before.get("unmapped_declarations",0),"new":after.get("unmapped_declarations",0)}
     a,b=before["symbols"],after["symbols"]
     ambiguous=set(before.get("ambiguous",[])+after.get("ambiguous",[]))
     for name in sorted(a.keys()|b.keys()):
@@ -95,7 +113,7 @@ def compare(c,rid,old,new):
     if before["state"]=="ABSENT":state="NEW"
     elif after["state"]=="ABSENT":state="REMOVED"
     elif old["path"]!=new["path"]:state="IMPACT_REVIEW_REQUIRED"
-    elif ambiguous:state="UNKNOWN"
+    elif ambiguous or before.get("unmapped_declarations") or after.get("unmapped_declarations"):state="IMPACT_REVIEW_REQUIRED"
     elif before.get("module_fingerprint")==after.get("module_fingerprint"):
         state="UNCHANGED" if old["sha256"]==new["sha256"] else "AST_EQUIVALENT_REVIEW_REQUIRED"
     else:state="CHANGED"
@@ -112,14 +130,27 @@ def record(s,rid,revision):
         result=compare(c,rid,prior,row)
         c.execute("INSERT OR IGNORE INTO semantic_delta VALUES(?,?,?,?)",(rid,revision,row["asset_id"],encode(result)))
         counts[result["state"]]=counts.get(result["state"],0)+1
-    return {"revision":revision,"counts":counts,"parser":PARSER,"runtime_verification":"NOT_RUN"}
+    return {"revision":revision,"counts":counts,"parser":"VERSIONED_MULTI_LANGUAGE","runtime_verification":"NOT_RUN"}
 
 def context(c,rid,aid,current_hash,current_path,limit=24):
     row=c.execute("SELECT revision,payload FROM semantic_delta WHERE root_id=? AND asset_id=? ORDER BY revision DESC LIMIT 1",(rid,aid)).fetchone()
-    if not row:return {"state":"UNKNOWN","reason":"DELTA_NOT_CAPTURED"}
+    if not row:
+        # Older source revisions predate the delta table. Read immutable history,
+        # never infer a change from the live file or write during a read request.
+        hist=c.execute("SELECT h.* FROM asset_history h JOIN asset a ON a.id=h.asset_id WHERE a.root_id=? AND h.asset_id=? ORDER BY h.revision DESC LIMIT 1",(rid,aid)).fetchone()
+        if hist is None or hist["sha256"]!=current_hash or hist["path"]!=current_path:return {"state":"UNKNOWN","reason":"DELTA_NOT_CAPTURED"}
+        prev=c.execute("SELECT * FROM asset_history WHERE asset_id=? AND revision<? ORDER BY revision DESC LIMIT 1",(aid,hist["revision"])).fetchone()
+        result=compare(c,rid,prev,hist,cache=False);result["recomputed_from_immutable_history"]=True
+        row={"revision":hist["revision"],"payload":encode(result)}
     result=json.loads(row["payload"])
     if result["new_sha256"]!=current_hash or result["new_path"]!=current_path:
         return {"state":"UNKNOWN","reason":"DELTA_BASIS_MISMATCH"}
+    if result.get("parser")!=parser_for(current_path) and parser_for(current_path):
+        new=c.execute("SELECT * FROM asset_history WHERE asset_id=? AND revision=?",(aid,row["revision"])).fetchone()
+        old=c.execute("SELECT * FROM asset_history WHERE asset_id=? AND revision<? ORDER BY revision DESC LIMIT 1",(aid,row["revision"])).fetchone()
+        if new is not None:
+            result=compare(c,rid,old,new,cache=False)
+            result["recomputed_from_immutable_history"]=True
     symbols=result.pop("symbols")
     changed=[x for x in symbols if x["state"]!="UNCHANGED"]
     return {**result,"revision":row["revision"],"changed_symbols":changed[:limit],

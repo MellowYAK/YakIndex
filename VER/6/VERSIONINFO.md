@@ -48,5 +48,11 @@ IN_PROGRESS: preserve existing streaming changes; verified database+CAS export a
 ### a19 cloud continuation (2026-12-14)
 Exact local changes were preserved at GitHub commit 0c1428bf410506579b04a7991d418134a8d4b1e0 on the candidate branch, with SHA-256 matching the local revision 22. Local focused streaming and backup tests had passed previously; cloud continuation adds managed watch, backup materialization, pinning, conservative reachability GC, dependency hints and localized controls. New implementation is CANDIDATE / NOT_RUN until actual CI evidence is returned. Main and installed a18 remain unchanged. Never merge or deploy solely on the basis of this record.
 
-## a22 IN_PROGRESS
+## a22 development and deployment history
 2026-12-14: Semantic Delta implementation started on isolated worktree from a21. Deployment pending.
+
+### a22 completion revision
+
+- Multi-language Tree-sitter syntax adapters reuse installed grammars; Python AST retained. Parser versions are part of cache identity. No unsupported syntax or ambiguous declaration is certified.
+- Fenced work continuation, current coverage and path freshness, related feature context and local diagnostics configured independently of knowledge retention.
+- Build/installation/active source identity recorded separately; customer acceptance pending.

@@ -42,6 +42,7 @@ class Service:
             if self.db.is_relative_to(root.resolve()):
                 raise ValueError("State inside root")
             observed=scan(root)
+            jobs.heartbeat(c,rid,job_fence)
             hash_stats={"files_hashed":sum(bool(r["sha256"]) for r in observed),"bytes_hashed":sum(r["size"] or 0 for r in observed if r["sha256"])}
             _,commit_id,branch=git_meta(root)
             rev=c.execute("SELECT coalesce(max(revision),0)+1 FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
@@ -104,6 +105,7 @@ class Service:
                 return result
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
+            jobs.heartbeat(c,rid,job_fence)
             semantics.invalidate(c,rid,rev)
             ledger.invalidate(c,rid)
             recovery_result=recovery.capture_revision(self,rid,rev,observed)
