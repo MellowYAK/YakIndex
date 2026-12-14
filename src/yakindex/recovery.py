@@ -1,11 +1,10 @@
 """Bounded local content checkpoints. Restore only explicitly selected whole files."""
-import hashlib,json,os,stat,tempfile
+import hashlib,json,os,stat,tempfile,io,shutil
+from contextlib import contextmanager
 from pathlib import Path,PurePosixPath
 from .workspace import uid,now
 from .inventory import protected,EXCLUDED_DIRS
-MAX_FILE=16*1024*1024
-MAX_TOTAL=128*1024*1024
-MAX_FILES=2000
+CHUNK=1024*1024
 SCHEMA=(
  "CREATE TABLE source_object(sha256 TEXT PRIMARY KEY,content BLOB NOT NULL)",
  "CREATE TABLE source_checkpoint(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),version_id TEXT REFERENCES capability_version(id),label TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL)",
@@ -27,46 +26,72 @@ def path_at(base,rel):
         if stat.S_ISLNK(st.st_mode) or getattr(st,"st_file_attributes",0)&0x400:raise ValueError("Link or junction not allowed")
     if not p.resolve().is_relative_to(base):raise ValueError("Path outside root")
     return p
-def read(base,rel):
+def inspect_file(base,rel,out=None):
     p=path_at(base,rel)
     try: st=p.lstat()
-    except FileNotFoundError:return None,None
-    if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_FILE:raise ValueError("Unsupported or oversized checkpoint file: "+rel)
+    except FileNotFoundError:return None,None,0
+    if not stat.S_ISREG(st.st_mode):raise ValueError("Unsupported checkpoint file: "+rel)
+    h=hashlib.sha256();size=0
     with p.open("rb") as f:
-        a=os.fstat(f.fileno());data=f.read(MAX_FILE+1);b=os.fstat(f.fileno())
-    z=p.lstat();sig=lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns)
-    if len(data)>MAX_FILE or sig(a)!=sig(b) or sig(b)!=sig(z):raise ValueError("File changed while reading: "+rel)
-    return data,stat.S_IMODE(z.st_mode)
+        a=os.fstat(f.fileno())
+        while chunk:=f.read(CHUNK):
+            h.update(chunk);size+=len(chunk)
+            if out is not None:out.write(chunk)
+        b=os.fstat(f.fileno())
+    z=path_at(base,rel).lstat();sig=lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
+    if sig(st)!=sig(z) or sig(a)!=sig(b) or (a.st_size,a.st_mtime_ns)!=(z.st_size,z.st_mtime_ns) or size!=z.st_size:raise ValueError("File changed while reading: "+rel)
+    return h.hexdigest(),stat.S_IMODE(z.st_mode),size
+
 def object_path(c,h):
     if len(h)!=64 or any(x not in "0123456789abcdef" for x in h):raise ValueError("Invalid content hash")
     db=Path(c.execute("PRAGMA database_list").fetchone()[2])
     return db.with_name(db.name+".objects")/"sha256"/h[:2]/h
 
-def store(c,data):
-    if data is None:return None
-    h=digest(data)
-    row=c.execute("SELECT storage FROM source_object WHERE sha256=?",(h,)).fetchone()
-    if row:
-        try:object_bytes(c,h);return h
-        except ValueError:pass # exact known bytes can repair a damaged object
-    target=object_path(c,h);target.parent.mkdir(parents=True,exist_ok=True)
+@contextmanager
+def open_object(c,h):
+    if h is None:
+        yield None;return
+    row=c.execute("SELECT content,storage FROM source_object WHERE sha256=?",(h,)).fetchone()
+    if not row:raise ValueError("Checkpoint object missing or corrupt")
+    try:f=object_path(c,h).open("rb") if row["storage"]=="external" else io.BytesIO(row["content"])
+    except OSError as exc:raise ValueError("Checkpoint object missing or corrupt") from exc
+    with f:yield f
+
+def verify_object(c,h):
+    if h is None:return
+    with open_object(c,h) as f:
+        if hashlib.file_digest(f,"sha256").hexdigest()!=h:raise ValueError("Checkpoint object missing or corrupt")
+
+def object_bytes(c,h):
+    # Compatibility helper; production capture and restore use streaming.
+    if h is None:return None
+    with open_object(c,h) as f:data=f.read()
+    if digest(data)!=h:raise ValueError("Checkpoint object missing or corrupt")
+    return data
+
+def store_file(c,base,rel,expected):
+    if expected is None:
+        h,mode,size=inspect_file(base,rel)
+        if h is not None:raise ValueError("Source changed since expected hash: "+rel)
+        return h,mode,size,False
+    try:verify_object(c,expected)
+    except (OSError,ValueError):pass
+    else:
+        h,mode,size=inspect_file(base,rel)
+        if h!=expected:raise ValueError("Source changed since expected hash: "+rel)
+        return h,mode,size,False
+    target=object_path(c,expected);target.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(prefix=".object-",dir=target.parent)
     try:
-        with os.fdopen(fd,"wb") as f:f.write(data);f.flush();os.fsync(f.fileno())
-        if digest(Path(tmp).read_bytes())!=h:raise ValueError("Object write verification failed")
+        with os.fdopen(fd,"wb") as f:
+            h,mode,size=inspect_file(base,rel,f);f.flush();os.fsync(f.fileno())
+        if h!=expected:raise ValueError("Source changed since expected hash: "+rel)
+        with open(tmp,"rb") as f:
+            if hashlib.file_digest(f,"sha256").hexdigest()!=h:raise ValueError("Object write verification failed")
         os.replace(tmp,target)
     finally:Path(tmp).unlink(missing_ok=True)
     c.execute("INSERT INTO source_object(sha256,content,storage) VALUES(?,?,'external') ON CONFLICT(sha256) DO UPDATE SET content=excluded.content,storage=excluded.storage",(h,b""))
-    return h
-
-def object_bytes(c,h):
-    if h is None:return None
-    row=c.execute("SELECT content,storage FROM source_object WHERE sha256=?",(h,)).fetchone()
-    if not row:raise ValueError("Checkpoint object missing or corrupt")
-    try:data=object_path(c,h).read_bytes() if row["storage"]=="external" else row["content"]
-    except OSError as exc:raise ValueError("Checkpoint object missing or corrupt") from exc
-    if digest(data)!=h:raise ValueError("Checkpoint object missing or corrupt")
-    return data
+    return h,mode,size,True
 
 def revision_status(c,rid):
     row=c.execute("SELECT r.summary,r.checkpoint_id,r.revision FROM source_revision r JOIN source_checkpoint p ON p.id=r.checkpoint_id WHERE r.root_id=? ORDER BY r.revision DESC,p.rowid DESC LIMIT 1",(rid,)).fetchone()
@@ -84,19 +109,18 @@ def capture_revision(s,rid,rev,observed):
         rel=a["path"];h=a["sha256"]
         if a["status"] in {"protected","excluded_aggregate","link_or_junction","not_regular_file"}:
             excluded.append({"path":rel,"reason":a["status"]});continue
-        if a["status"]!="present" or not h or a["size"]>MAX_FILE:
-            gaps.append({"path":rel,"reason":a["status"] if a["status"]!="present" else "SIZE_LIMIT"});continue
+        if a["status"]!="present" or not h:
+            gaps.append({"path":rel,"reason":a["status"] if a["status"]!="present" else "HASH_MISSING"});continue
         try:
             # Validate path and mode even when content is reused. Verify the stored
             # object, not a second copy of the unchanged working file.
             mode=stat.S_IMODE(path_at(base,rel).lstat().st_mode)
             if h in verified:reused+=1
             else:
-                try:object_bytes(c,h);reused+=1
-                except ValueError:
-                    data,mode=read(base,rel)
-                    if data is None or digest(data)!=h:raise ValueError("Source changed after scan")
-                    store(c,data);new_objects+=1;new_bytes+=len(data)
+                try:verify_object(c,h);reused+=1
+                except (OSError,ValueError):
+                    _,mode,size,created=store_file(c,base,rel,h)
+                    new_objects+=int(created);new_bytes+=size if created else 0
                 verified.add(h)
             entries.append((cid,rel,h,mode))
         except (OSError,ValueError) as exc:gaps.append({"path":rel,"reason":str(exc)})
@@ -112,14 +136,12 @@ def capture_revision(s,rid,rev,observed):
 
 def checkpoint(s,rid,label,rows,version_id=None,kind="FILES"):
     if not label.strip() or len(label)>200:raise ValueError("Checkpoint label required")
-    if not rows or (kind!="SAFETY" and len(rows)>MAX_FILES):raise ValueError("Checkpoint file count outside limit")
+    if not rows:raise ValueError("Checkpoint must contain files")
     c=s.conn;cid=uid();total=0;base=root(s,rid);entries=[]
     for rel,expected in sorted(rows.items()):
-        data,mode=read(base,rel);h=None if data is None else digest(data)
-        if h!=expected:raise ValueError("Source changed since expected hash: "+rel)
-        total+=len(data or b"")
-        if kind!="SAFETY" and total>MAX_TOTAL:raise ValueError("Checkpoint exceeds total size limit")
-        entries.append((cid,rel,store(c,data),mode))
+        h,mode,size,_=store_file(c,base,rel,expected)
+        total+=size
+        entries.append((cid,rel,h,mode))
     c.execute("INSERT INTO source_checkpoint VALUES(?,?,?,?,?,?)",(cid,rid,version_id,label,kind,now()))
     c.executemany("INSERT INTO checkpoint_file VALUES(?,?,?,?)",entries)
     return {"checkpoint_id":cid,"files":len(entries),"bytes":total,"kind":kind}
@@ -140,7 +162,7 @@ def create(s,rid,label,asset_ids=None):
         c.commit();return result
     except BaseException:c.rollback();raise
 def list_checkpoints(s,rid,limit=100):
-    return [dict(x) for x in s.conn.execute("SELECT c.*, (SELECT count(*) FROM checkpoint_file f WHERE f.checkpoint_id=c.id) AS files FROM source_checkpoint c WHERE root_id=? ORDER BY rowid DESC LIMIT ?",(rid,min(200,max(1,int(limit)))))]
+    return [dict(x) for x in s.conn.execute("SELECT c.*, (SELECT count(*) FROM checkpoint_file f WHERE f.checkpoint_id=c.id) AS files, (SELECT r.checkpoint_id FROM source_revision r JOIN capability_version v ON v.id=c.version_id WHERE r.root_id=c.root_id AND r.revision=v.basis ORDER BY r.rowid DESC LIMIT 1) AS project_revision_checkpoint FROM source_checkpoint c WHERE root_id=? ORDER BY rowid DESC LIMIT ?",(rid,min(200,max(1,int(limit)))))]
 def entries(s,rid,cid):
     cp=s.conn.execute("SELECT * FROM source_checkpoint WHERE id=? AND root_id=?",(cid,rid)).fetchone()
     if not cp:raise ValueError("Checkpoint outside scope")
@@ -151,7 +173,7 @@ def compare(s,rid,cid,paths=None):
         from .inventory import scan
         target={f["path"] for f in files}
         for a in scan(base):
-            if a["status"]=="present" and a["sha256"] and a["size"]<=MAX_FILE and a["path"] not in target:
+            if a["status"]=="present" and a["sha256"] and a["path"] not in target:
                 files.append({"path":a["path"],"sha256":None,"mode":None})
     selected={x["path"] for x in files} if paths is None else set(paths)
     if not selected or not selected.issubset({x["path"] for x in files}):raise ValueError("Select existing checkpoint paths")
@@ -159,28 +181,30 @@ def compare(s,rid,cid,paths=None):
     for f in files:
         rel=f["path"]
         if rel not in selected:continue
-        data,mode=read(base,rel);h=None if data is None else digest(data)
-        object_bytes(s.conn,f["sha256"])
+        h,mode,_=inspect_file(base,rel)
+        verify_object(s.conn,f["sha256"])
         # Shared capability references are warnings, never an assertion of complete impact.
         related=[dict(r) for r in s.conn.execute("SELECT DISTINCT v.capability_id FROM capability_version v JOIN capability cap ON cap.id=v.capability_id JOIN json_each(v.source_basis) j JOIN asset a ON a.id=json_extract(j.value,'$.asset_id') WHERE cap.root_id=? AND a.path=?",(rid,rel))]
         out.append({"path":rel,"current_sha256":h,"target_sha256":f["sha256"],"current_mode":mode,"target_mode":f["mode"],"state":"MATCHING" if h==f["sha256"] and (h is None or mode==f["mode"]) else "REMOVE" if f["sha256"] is None else "CHANGED" if h else "MISSING","related_capabilities":[x["capability_id"] for x in related]})
     raw=json.dumps({"root":rid,"checkpoint":cid,"files":out},sort_keys=True,separators=(",",":"))
     return {"checkpoint":cp,"files":out,"confirmation":"RESTORE "+digest(raw.encode()),"scope":"COMPLETE_INDEXED_REVISION" if cp["kind"]=="AUTO_PROJECT" and paths is None else "WHOLE_SELECTED_FILES","warning":"Shared files may contain unrelated edits. Review changes and stop concurrent editors before restore. Runtime checks must be rerun."}
-def write(base,rel,data,mode,expected):
-    p=path_at(base,rel);current,_=read(base,rel)
-    if (None if current is None else digest(current))!=expected:raise ValueError("Concurrent change: "+rel)
-    if data is None:
-        if current is not None:p.unlink()
-        return
-    p.parent.mkdir(parents=True,exist_ok=True)
+def write(c,base,rel,target_hash,mode,expected,expected_mode):
     p=path_at(base,rel)
+    if inspect_file(base,rel)[:2]!=(expected,expected_mode):raise ValueError("Concurrent change: "+rel)
+    if target_hash is None:
+        if expected is not None:p.unlink()
+        return
+    p.parent.mkdir(parents=True,exist_ok=True);p=path_at(base,rel)
     fd,tmp=tempfile.mkstemp(prefix=".yakindex-restore-",dir=p.parent)
     try:
-        with os.fdopen(fd,"wb") as f:f.write(data);f.flush();os.fsync(f.fileno())
+        with os.fdopen(fd,"wb") as f,open_object(c,target_hash) as src:
+            h=hashlib.sha256()
+            while chunk:=src.read(CHUNK):h.update(chunk);f.write(chunk)
+            if h.hexdigest()!=target_hash:raise ValueError("Checkpoint object missing or corrupt")
+            f.flush();os.fsync(f.fileno())
         if mode is not None:os.chmod(tmp,mode)
-        current,_=read(base,rel)
-        if (None if current is None else digest(current))!=expected:raise ValueError("Concurrent change: "+rel)
-        os.replace(tmp,p)
+        if inspect_file(base,rel)[:2]!=(expected,expected_mode):raise ValueError("Concurrent change: "+rel)
+        os.replace(tmp,path_at(base,rel))
     finally:Path(tmp).unlink(missing_ok=True)
 def restore(s,rid,cid,paths,confirmation):
     if not isinstance(paths,list) or not paths:raise ValueError("Explicit paths required")
@@ -197,14 +221,13 @@ def restore(s,rid,cid,paths,confirmation):
     base=root(s,rid);done=[];state="RESTORED";detail=""
     try:
         for f in changes:
-            write(base,f["path"],object_bytes(c,f["target_sha256"]),f["target_mode"],f["current_sha256"]);done.append(f)
+            write(c,base,f["path"],f["target_sha256"],f["target_mode"],f["current_sha256"],f["current_mode"]);done.append(f)
         for f in changes:
-            data,_=read(base,f["path"])
-            if (None if data is None else digest(data))!=f["target_sha256"]:raise ValueError("Read-back failed: "+f["path"])
+            if inspect_file(base,f["path"])[:2]!=(f["target_sha256"],f["target_mode"]):raise ValueError("Read-back failed: "+f["path"])
     except (OSError,ValueError) as exc:
         state="ROLLED_BACK";detail=str(exc)
         for f in reversed(done):
-            try:write(base,f["path"],object_bytes(c,f["current_sha256"]),f["current_mode"],f["target_sha256"])
+            try:write(c,base,f["path"],f["current_sha256"],f["current_mode"],f["target_sha256"],f["target_mode"])
             except (OSError,ValueError) as err:state="PARTIAL_RECOVERY_REQUIRED";detail+="; "+str(err)
     with c:c.execute("UPDATE restore_event SET state=?,updated_at=?,detail=? WHERE id=?",(state,now(),detail,event))
     return {"state":state,"restore_id":event,"safety_checkpoint_id":safety["checkpoint_id"],"detail":detail,"files":[f["path"] for f in changes],"index_refresh_required":True,"runtime_reverification_required":True}
