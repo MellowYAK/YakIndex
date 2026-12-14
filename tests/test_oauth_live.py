@@ -1,5 +1,5 @@
 """Actual managed MCP listener and OAuth client exchange (no external network)."""
-import asyncio,json,tempfile,unittest,urllib.request,urllib.error
+import asyncio,json,tempfile,unittest,urllib.request,urllib.error,os,sys,subprocess
 import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -48,10 +48,27 @@ class LiveOAuth(unittest.TestCase):
                 self.assertEqual(status,201);cid=client["client_id"];verifier="v"*64
                 status,h,_=request(metadata["authorization_endpoint"]+"?"+urlencode({"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce(verifier),"state":"live","resource":base+"/mcp"}))
                 self.assertEqual(status,303);pending=h["Location"]
-                store=Store(db,config);store.decide(store.pending()[0]["pairing"],True)
-                status,h,_=request(pending);self.assertEqual(status,303);code=parse_qs(urlsplit(h["Location"]).query)["code"][0]
+                store=Store(db,config);row=store.pending()[0]
+                self.assertGreater(row["expires_at"],__import__("time").time())
+                self.assertEqual(request(pending)[0],200)
+                if os.environ.get("YAKINDEX_OAUTH_BROWSER")=="1":
+                    script=Path(__file__).resolve().parents[1]/"ui"/"tests"/"oauth-browser.mjs"
+                    run=subprocess.run(["node",str(script),pending,sys.executable,str(db),row["pairing"],redirect],check=True,capture_output=True,text=True,timeout=45)
+                    callback=json.loads(run.stdout)
+                    self.assertEqual(callback["state"],"live");code=callback["code"]
+                else:
+                    receipt=store.decide(row["pairing"],True);self.assertEqual(receipt["state"],"approved")
+                    status,h,_=request(pending);self.assertEqual(status,303);code=parse_qs(urlsplit(h["Location"]).query)["code"][0]
+                self.assertEqual(store.snapshot()["recent"][0]["state"],"callback_issued")
+                self.assertEqual(request(pending)[0],400)
                 status,_,tokens=request(metadata["token_endpoint"],{"grant_type":"authorization_code","client_id":cid,"redirect_uri":redirect,"code":code,"code_verifier":verifier,"resource":base+"/mcp"},form=True)
                 self.assertEqual(status,200);token=tokens["access_token"]
+                self.assertEqual(store.snapshot()["recent"][0]["state"],"token_exchanged")
+                refresh={"grant_type":"refresh_token","client_id":cid,"refresh_token":tokens["refresh_token"],"resource":base+"/mcp"}
+                status,_,new=request(metadata["token_endpoint"],refresh,form=True)
+                self.assertEqual(status,200);self.assertEqual(store.snapshot()["recent"][0]["state"],"token_refreshed")
+                self.assertEqual(request(metadata["token_endpoint"],refresh,form=True)[0],400)
+                self.assertEqual(request("/mcp",token=token)[0],401);token=new["access_token"]
                 async def check():
                     async with httpx2.AsyncClient(headers={"Authorization":"Bearer "+token},timeout=15) as http:
                         async with streamable_http_client(base+"/mcp",http_client=http) as (read,write,*_):
