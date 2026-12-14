@@ -130,3 +130,31 @@ class OAuthTest(unittest.TestCase):
             status,_,_=self.request("/authorize?"+urlencode(q));self.assertEqual(status,303);fetch.assert_called_once_with(cid)
             self.assertEqual(self.request("/authorize?"+urlencode({**q,"redirect_uri":"https://evil.test"}))[0],400)
             fetch.assert_called_once_with(cid)
+
+    def test_live_snapshot_duplicate_expiry_and_decision(self):
+        redirect="https://client.example.test/callback"
+        _,_,body=self.request("/register","POST",{"redirect_uris":[redirect],"client_name":"Fixture"})
+        cid=json.loads(body)["client_id"]
+        q={"client_id":cid,"redirect_uri":redirect,"response_type":"code","code_challenge_method":"S256","code_challenge":pkce("a"*64),"state":"same"}
+        self.assertEqual(self.app.store.snapshot(),{"pending":[],"recent":[]})
+        _,h,_=self.request("/authorize?"+urlencode(q));pending=h[b"location"]
+        row=self.app.store.pending()[0]
+        _,h,_=self.request("/authorize?"+urlencode(q));self.assertEqual(h[b"location"],pending)
+        self.assertEqual(self.app.store.pending(),[row])
+        self.request("/authorize?"+urlencode({**q,"state":"other"}))
+        self.assertEqual(len(self.app.store.pending()),2)
+        with self.app.store.tx() as c:
+            c.execute("UPDATE oauth SET expiry=0 WHERE kind='pending' AND id!=?",(parse_qs(urlsplit(pending.decode()).query)["request"][0],))
+        self.assertEqual(self.app.store.pending(),[row])
+        receipt=self.app.store.decide(row["pairing"].lower(),True)
+        self.assertEqual(receipt["request_id"],row["request_id"])
+        self.assertEqual(receipt["state"],"approved")
+        self.assertEqual(self.app.store.pending(),[])
+        with self.assertRaises(ValueError):self.app.store.decide(row["pairing"],True)
+        self.assertEqual(self.request(pending.decode())[0],303)
+        self.assertEqual(self.app.store.snapshot()["recent"][0]["state"],"callback_issued")
+        self.assertNotIn("pairing",self.app.store.snapshot()["recent"][0])
+        with self.app.store.tx() as c:
+            r=self.app.store.get(c,"receipt",row["request_id"]);r["deadline"]=0
+            self.app.store.put(c,"receipt",row["request_id"],r,1800)
+        self.assertEqual(self.app.store.snapshot()["recent"][0]["state"],"expired")
