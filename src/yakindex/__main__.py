@@ -54,7 +54,7 @@ def main():
         try:
             params=json.loads(args.args_file.read_text(encoding="utf-8") if args.args_file else args.args_json)
             if not isinstance(params,dict):raise ValueError("Arguments must be a JSON object")
-            result=Access(args.db,[],"owner").call(args.operation,args.root,**params)
+            result=Access(args.db,[],"owner","cli").call(args.operation,args.root,**params)
         except (ValueError,OSError,TypeError) as exc:parser.error(str(exc))
         print(json.dumps(result,ensure_ascii=True,indent=2))
         if result["status"]!="ok":raise SystemExit(1)
