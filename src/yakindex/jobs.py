@@ -1,5 +1,6 @@
 """Durable index jobs; shared by CLI, MCP and local UI."""
 import json,os,logging,sqlite3,threading
+from datetime import datetime,timezone
 from .workspace import uid,now
 SCHEMA="""
 CREATE TABLE index_job(id TEXT PRIMARY KEY,root_id TEXT NOT NULL REFERENCES root(id),state TEXT NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT,result TEXT);
@@ -11,6 +12,13 @@ def decode(row):
     if out["state"]=="RUNNING" and out.get("runner_pid"):
         from .runtime_recovery import absent
         if absent(out["runner_pid"]):out["state"]="UNCONFIRMED"
+    def elapsed(a,b):
+        if not a or not b:return None
+        try:return max(0,round((datetime.fromisoformat(b)-datetime.fromisoformat(a)).total_seconds()*1000))
+        except (ValueError,TypeError):return None
+    clock=datetime.now(timezone.utc).isoformat()
+    out["queue_wait_ms"]=elapsed(out["created_at"],out["started_at"] or out["finished_at"] or clock)
+    out["execution_ms"]=elapsed(out["started_at"],out["finished_at"] or clock)
     out["cancellable"]=out["state"]=="QUEUED"
     return out
 def status(s,rid,jid):
