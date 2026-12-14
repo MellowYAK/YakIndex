@@ -55,9 +55,9 @@ class ManagedWatchers:
         else:state["phase"]="STOPPED"
 
     def reconcile(self):
-        prefs=self.preferences()
         with self.lock:
             if self.closing.is_set():return
+            prefs=self.preferences()
             for rid,state in list(self.states.items()):
                 if not prefs.get(rid,False):
                     state["enabled"]=False
@@ -98,6 +98,7 @@ class ManagedWatchers:
                 state["retry_at"]=0
                 if not enabled:self._stop_locked(state)
             if enabled:self._start_locked(rid)
+            elif not state:self.states[rid]={"root_id":rid,"enabled":False,"phase":"STOPPED","error":None,"last_result":None,"stop":threading.Event(),"thread":None,"retry_at":0.0}
         self.wakeup.set()
         return self.status(rid)
 
