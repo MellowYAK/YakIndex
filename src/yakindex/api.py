@@ -136,13 +136,10 @@ def create_app(db,token,port=8765,ui_dir=None):
     def end_watch():return stop_watch()
     @app.post("/api/v1/backup")
     def backup():
-        svc=Service(db);folder=db.parent/"backups";folder.mkdir(parents=True,exist_ok=True);target=folder/(uid()+".sqlite3")
-        try:
-            out=sqlite3.connect(target)
-            try:svc.conn.backup(out);check=out.execute("PRAGMA integrity_check").fetchone()[0]
-            finally:out.close()
+        from .backup import export
+        svc=Service(db)
+        try:return export(svc)
         finally:svc.close()
-        return {"path":str(target),"integrity":check,"created_at":now()}
     ui=Path(ui_dir or os.environ.get("YAKINDEX_UI_DIR") or Path(__file__).parent/"web_static")
     if (ui/"index.html").is_file():app.mount("/",StaticFiles(directory=ui,html=True),name="ui")
     return app
