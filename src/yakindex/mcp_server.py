@@ -43,6 +43,32 @@ def build(access):
         """Compare actual server registration with an optional client-reported tool catalog."""
         return discovery(observed_tools)
     @register()
+    def yakindex_feature_create(root_id:str,original:str,title:str|None=None,source:str="USER",source_ref:str="",priority:str="UNSPECIFIED",allow_duplicate:bool=False)->dict:
+        """Save an idea without authorizing development. Duplicate candidates require a deliberate choice."""
+        return access.call("feature_create",root_id,original=original,title=title,source=source,source_ref=source_ref,priority=priority,allow_duplicate=allow_duplicate)
+    @register()
+    def yakindex_feature_search(root_id:str,query:str,limit:int=50,offset:int=0,state:str|None=None)->dict:return access.call("feature_search",root_id,query=query,limit=limit,offset=offset,state=state)
+    @register()
+    def yakindex_feature_list(root_id:str,state:str|None=None,limit:int=50,offset:int=0)->dict:return access.call("feature_list",root_id,state=state,limit=limit,offset=offset)
+    @register()
+    def yakindex_feature_get(root_id:str,feature_id:str)->dict:return access.call("feature_get",root_id,feature_id=feature_id)
+    @register()
+    def yakindex_feature_update(root_id:str,feature_id:str,changes:dict,expected_revision:int)->dict:return access.call("feature_update",root_id,feature_id=feature_id,changes=changes,expected_revision=expected_revision)
+    @register()
+    def yakindex_feature_status(root_id:str,feature_id:str)->dict:return access.call("feature_status",root_id,feature_id=feature_id)
+    @register()
+    def yakindex_feature_merge(root_id:str,source_id:str,target_id:str,source_revision:int,target_revision:int,reason:str)->dict:return access.call("feature_merge",root_id,source_id=source_id,target_id=target_id,source_revision=source_revision,target_revision=target_revision,reason=reason)
+    @register()
+    def yakindex_feature_link(root_id:str,feature_id:str,kind:str,target_id:str,expected_revision:int,requirement_id:str="",sha256:str="",note:str="")->dict:return access.call("feature_link",root_id,feature_id=feature_id,kind=kind,target_id=target_id,expected_revision=expected_revision,requirement_id=requirement_id,sha256=sha256,note=note)
+    @register()
+    def yakindex_feature_reconcile(root_id:str,feature_id:str|None=None,limit:int=50,offset:int=0)->dict:return access.call("feature_reconcile",root_id,feature_id=feature_id,limit=limit,offset=offset)
+    @register()
+    def yakindex_feature_suggest(root_id:str,query:str="",limit:int=10)->dict:return access.call("feature_suggest",root_id,query=query,limit=limit)
+    @register()
+    def yakindex_feature_history(root_id:str,feature_id:str,limit:int=100,offset:int=0)->dict:return access.call("feature_history",root_id,feature_id=feature_id,limit=limit,offset=offset)
+    @register()
+    def yakindex_feature_roadmap(root_id:str,limit:int=50,offset:int=0)->dict:return access.call("feature_roadmap",root_id,limit=limit,offset=offset)
+    @register()
     def yakindex_request_audit(root_id:str,limit:int=50,offset:int=0)->dict:
         """Return structured request metadata for a granted root, without payloads."""
         return access.call("request_audit",root_id,limit=limit,offset=offset)
