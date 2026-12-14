@@ -58,6 +58,7 @@ def _protected(s):
                 "SELECT sha256 FROM asset WHERE sha256 IS NOT NULL",
                 "SELECT sha256 FROM asset_history WHERE sha256 IS NOT NULL",
                 "SELECT sha256 FROM capability_asset",
+                "SELECT sha256 FROM future_feature_link WHERE sha256<>''",
                 "SELECT json_extract(j.value,'$.sha256') FROM capability_version v,json_each(v.source_basis) j"):
         for row in c.execute(sql):
             if row[0] is not None:

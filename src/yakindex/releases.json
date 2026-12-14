@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.1.0a21",
+    "status": "candidate",
+    "added": [
+      "Project Brain future features: preserve original ideas, optional specifications, requirements, priorities, decisions, source links, dependencies, history and duplicate merges in the central SQLite database.",
+      "Twelve scoped feature operations exposed through MCP, CLI and the Functionality screen, plus local suggestion context and a dependency-aware roadmap."
+    ],
+    "fixed": [],
+    "changed": [
+      "Preserves a20 infrastructure and recovery; no automatic approval or runtime certification."
+    ]
+  },
+  {
     "version": "0.1.0a20",
     "status": "candidate",
     "added": [

@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a21 - candidate
+
+- Project Brain: future ideas, immutable original intent, requirements, decisions, history, links and dependency roadmap.
+- Twelve scoped MCP operations and integrated Functionality UI.
+- Explicit source-bound implementation, separate verification and deployment.
+
 ## 0.1.0a20 - candidate
 
 - Registered MCP tool manifest and contract fingerprint, client-reported mismatch detection and scoped compatibility gateway.

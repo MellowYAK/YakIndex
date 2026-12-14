@@ -67,6 +67,7 @@ def audit(s,rid,limit=4):
             action={"operation":"catalog_plan","arguments":{"root_id":rid},"required_role":"read"}
         else:action=None
         result["next_action"]=action
+        result["project_brain"]={"counts":{r[0]:r[1] for r in c.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))},"roadmap_operation":"feature_roadmap","search_operation":"feature_search","development_authorized_by_saved_idea":False}
         result["recovery"]=st["recovery"]
         c.commit();return result
     except BaseException:c.rollback();raise
