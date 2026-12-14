@@ -42,7 +42,6 @@ class ManagedWatchers:
         with self.lock:
             if self.closing.is_set():raise RuntimeError("WATCH_MANAGER_CLOSED")
             if self.supervisor is not None:return
-            self._acquire_lease()
             self.supervisor=threading.Thread(target=self._run,name="YakIndexWatchManager")
             self.supervisor.start()
 
@@ -96,7 +95,12 @@ class ManagedWatchers:
 
     def _run(self):
         while not self.closing.is_set():
-            try:self.reconcile()
+            try:
+                if not self.lease:
+                    try:self._acquire_lease()
+                    except RuntimeError:
+                        self.wakeup.wait(1.0);self.wakeup.clear();continue
+                self.reconcile()
             except Exception:
                 # Retry temporary database/open failures without discarding preferences.
                 import logging
@@ -117,13 +121,15 @@ class ManagedWatchers:
                 state["enabled"]=enabled
                 state["retry_at"]=0
                 if not enabled:self._stop_locked(state)
-            if enabled:self._start_locked(rid)
-            elif not state:self.states[rid]={"root_id":rid,"enabled":False,"phase":"STOPPED","error":None,"last_result":None,"stop":threading.Event(),"thread":None,"retry_at":0.0}
+            if enabled and self.lease:self._start_locked(rid)
+            elif not enabled and not state:self.states[rid]={"root_id":rid,"enabled":False,"phase":"STOPPED","error":None,"last_result":None,"stop":threading.Event(),"thread":None,"retry_at":0.0}
         self.wakeup.set()
         return self.status(rid)
 
     def status(self,rid=None):
         with self.lock:
+            if not self.lease and not self.closing.is_set():
+                return {"root_id":rid,"enabled":None,"phase":"STANDBY","error":None,"last_result":None,"running":False,"roots":[]}
             def public(state):
                 return {k:state[k] for k in ("root_id","enabled","phase","error","last_result")}|{
                     "running":bool(state["thread"] and state["thread"].is_alive())}
