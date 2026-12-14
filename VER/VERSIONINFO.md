@@ -1,7 +1,7 @@
 # YakIndex version and stage index
 
-Development version: 0.1.0a13 (candidate; active release remains a12)
-Active preview: 0.1.0a12; downloaded from GitHub and installed, canonical native Exit verified and restarted on port 8765, schema12 integrity OK, two roots preserved. MCP configured on 8766 and stopped; config byte-identical. Six-service isolated shutdown and native tray handler passed. Linux and manual visual acceptance pending.
+Development version: 0.1.0a14 (OAuth approval candidate; verification pending)
+Active installed preview: 0.1.0a13, previously verified on Windows with engine 8888 and MCP 2000. No external client acceptance claimed.
 Roadmap: owner handoff 1.0 (2026-12-12)
 Stage 0: DONE | [record](0/VERSIONINFO.md)
 Stage 1: DONE | [record](1/VERSIONINFO.md)
