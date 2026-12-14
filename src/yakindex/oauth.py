@@ -47,8 +47,9 @@ def binding(config):
 def store_path(db): return Path(db).with_name(Path(db).name+".oauth.sqlite3")
 
 class Store:
-    def __init__(self,db,config):
+    def __init__(self,db,config,initialize=True):
         self.path=store_path(db);self.binding=binding(config)
+        if not initialize:return
         self.path.parent.mkdir(parents=True,exist_ok=True)
         if not self.path.exists():
             import os
@@ -72,22 +73,46 @@ class Store:
         row=c.execute("SELECT data FROM oauth WHERE kind=? AND id=?",(kind,key)).fetchone()
         return json.loads(row[0]) if row else None
     def put(self,c,kind,key,data,ttl):
-        cap={"client":256,"pending":64,"code":128,"access":512,"refresh":512}[kind]
+        cap={"client":256,"pending":64,"code":128,"access":512,"refresh":512,"receipt":512}[kind]
         if not self.get(c,kind,key) and c.execute("SELECT count(*) FROM oauth WHERE kind=?",(kind,)).fetchone()[0]>=cap:
             raise ValueError("OAuth capacity reached; retry later")
         c.execute("INSERT OR REPLACE INTO oauth VALUES(?,?,?,?,?)",(kind,key,self.binding,int(time.time())+ttl,json.dumps(data)))
     def delete(self,c,kind,key):c.execute("DELETE FROM oauth WHERE kind=? AND id=?",(kind,key))
-    def pending(self):
-        with self.tx() as c:
-            return [json.loads(r[0]) for r in c.execute("SELECT data FROM oauth WHERE kind='pending'") if not json.loads(r[0]).get("decision")]
+    def snapshot(self):
+        """Owner-local observation only; no token, verifier or request URL is returned."""
+        now=int(time.time());pending=[];recent=[]
+        if not self.path.exists():return {"pending":pending,"recent":recent}
+        with contextlib.closing(sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as c:
+            for kind,key,expiry,raw in c.execute("SELECT kind,id,expiry,data FROM oauth WHERE binding=? AND expiry>? AND kind IN ('pending','receipt') ORDER BY expiry DESC",(self.binding,now)):
+                d=json.loads(raw)
+                if kind=="pending" and not d.get("decision"):
+                    pending.append({"request_id":digest(key),"client_name":d["client_name"],"redirect_uri":d["redirect_uri"],"pairing":d["pairing"],"expires_at":expiry,"scope":"mcp"})
+                elif kind=="receipt":
+                    if d["state"] in ("approved","callback_issued") and d["deadline"]<=now:d["state"]="expired"
+                    recent.append(d)
+        return {"pending":pending,"recent":recent}
+    def pending(self):return self.snapshot()["pending"]
+    def receipt(self,c,d,state,ttl=120):
+        rid=d.get("receipt_id")
+        if not rid:return None
+        now=int(time.time())
+        r={"request_id":rid,"client_name":d["client_name"],"state":state,"updated_at":now,"deadline":now+ttl}
+        # Bounded local status history; never store codes or tokens here.
+        if not self.get(c,"receipt",rid):
+            c.execute("DELETE FROM oauth WHERE kind='receipt' AND id IN (SELECT id FROM oauth WHERE kind='receipt' ORDER BY expiry LIMIT MAX(0,(SELECT count(*) FROM oauth WHERE kind='receipt')-511))")
+        self.put(c,"receipt",rid,r,1800)
+        return r
     def decide(self,code,approve):
+        code=code.strip().upper()
+        if not re.fullmatch(r"[0-9A-F]{12}",code):raise ValueError("Invalid pairing code")
         with self.tx() as c:
             for key,raw in c.execute("SELECT id,data FROM oauth WHERE kind='pending'").fetchall():
                 d=json.loads(raw)
-                if secrets.compare_digest(d["pairing"],code.upper()) and not d.get("decision"):
-                    d["decision"]="approve" if approve else "deny"
-                    self.put(c,"pending",key,d,120);return
-            raise ValueError("Unknown or expired pairing code")
+                if secrets.compare_digest(d["pairing"],code) and not d.get("decision"):
+                    d["decision"]="approve" if approve else "deny";d["receipt_id"]=digest(key)
+                    self.put(c,"pending",key,d,120)
+                    return self.receipt(c,d,"approved" if approve else "denied")
+            raise ValueError("Unknown, expired or already decided pairing code")
     def register(self,metadata,ttl=90*86400):
         client,response=client_record(metadata)
         with self.tx() as c:self.put(c,"client",client["client_id"],client,ttl)
@@ -160,11 +185,14 @@ class OAuth:
                             self.store.delete(c,"pending",q["request"])
                             if decision=="approve":
                                 code=random();self.store.put(c,"code",digest(code),d,120)
+                                self.store.receipt(c,d,"callback_issued")
                                 url=callback(d,{"code":code})
-                            else:url=callback(d,{"error":"access_denied"})
+                            else:
+                                self.store.receipt(c,d,"denied_callback")
+                                url=callback(d,{"error":"access_denied"})
                         else:url=None
                     if url:return await move(url)
-                    page='<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>YakIndex approval</title></head><body><h1>Approve YakIndex connection</h1><p>Client: '+html.escape(d["client_name"])+'</p><p>Open the YakIndex tray on the host computer, choose Approve MCP connection, and enter this code:</p><h2>'+html.escape(d["pairing"])+'</h2><p>Keep this page open. Access is granted only after local approval.</p></body></html>'
+                    page='<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>YakIndex approval</title></head><body><h1>Approve YakIndex connection</h1><p>Client: '+html.escape(d["client_name"])+'</p><p>A notification appears on the YakIndex host. Open Approve MCP connection from the tray if needed, paste this code, and explicitly approve or deny:</p><h2>'+html.escape(d["pairing"])+'</h2><p>Keep this page open. Access is granted only after local approval.</p></body></html>'
                     return await reply(200,page,[(b"content-security-policy",b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")],"text/html; charset=utf-8")
                 cid=q.get("client_id","")
                 if cid.startswith("https://"):
@@ -184,8 +212,18 @@ class OAuth:
                     if not client or q.get("redirect_uri") not in client["redirect_uris"]:return await error("invalid_client_or_redirect")
                     if q.get("response_type")!="code" or q.get("code_challenge_method")!="S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43}",q.get("code_challenge","")) or q.get("scope","mcp")!="mcp" or q.get("resource",self.resource)!=self.resource:
                         return await error("invalid_request")
-                    rid=random();d={"client_id":client["client_id"],"client_name":client["client_name"],"redirect_uri":q["redirect_uri"],"challenge":q["code_challenge"],"state":q.get("state"),"pairing":secrets.token_hex(6).upper(),"resource":self.resource}
-                    self.store.put(c,"pending",rid,d,600)
+                    d={"client_id":client["client_id"],"client_name":client["client_name"],"redirect_uri":q["redirect_uri"],"challenge":q["code_challenge"],"state":q.get("state"),"resource":self.resource}
+                    # Repeated identical authorization requests reuse the pending transaction,
+                    # never extend its deadline or create an additional consent.
+                    keys=("client_id","redirect_uri","challenge","state","resource")
+                    rows=[(key,json.loads(raw)) for key,raw in c.execute("SELECT id,data FROM oauth WHERE kind='pending'")]
+                    rid=next((key for key,old in rows if all(old.get(k)==d.get(k) for k in keys)),None)
+                    if rid is None:
+                        rid=random();d["receipt_id"]=digest(rid)
+                        used={old["pairing"] for _,old in rows}
+                        d["pairing"]=secrets.token_hex(6).upper()
+                        while d["pairing"] in used:d["pairing"]=secrets.token_hex(6).upper()
+                        self.store.put(c,"pending",rid,d,600)
                 return await move(self.issuer+"/authorize?"+urlencode({"request":rid}))
             if path=="/token" and method=="POST":
                 if not h.get(b"content-type",b"").startswith(b"application/x-www-form-urlencoded"):return await error("invalid_request")
@@ -206,6 +244,7 @@ class OAuth:
                         key=digest(q.get("code",""));d=self.store.get(c,"code",key);v=q.get("code_verifier","")
                         if not d or d["client_id"]!=cid or d["redirect_uri"]!=q.get("redirect_uri") or not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}",v) or not secrets.compare_digest(pkce(v),d["challenge"]):return await error("invalid_grant")
                         self.store.delete(c,"code",key)
+                        self.store.receipt(c,d,"token_exchanged",3600)
                     elif grant=="refresh_token":
                         key=digest(q.get("refresh_token",""));d=self.store.get(c,"refresh",key)
                         if not d or d["client_id"]!=cid:return await error("invalid_grant")
@@ -214,7 +253,8 @@ class OAuth:
                     else:return await error("unsupported_grant_type")
                     access=random();refresh=random();a=digest(access)
                     self.store.put(c,"access",a,{"client_id":cid},3600)
-                    self.store.put(c,"refresh",digest(refresh),{"client_id":cid,"access":a},30*86400)
+                    self.store.put(c,"refresh",digest(refresh),{"client_id":cid,"access":a,**({"receipt_id":d["receipt_id"],"client_name":d["client_name"]} if d.get("receipt_id") else {})},30*86400)
+                    if grant=="refresh_token":self.store.receipt(c,d,"token_refreshed",3600)
                 return await reply(200,{"access_token":access,"token_type":"Bearer","expires_in":3600,"refresh_token":refresh,"scope":"mcp"})
         except (ValueError,TypeError,KeyError,UnicodeError):return await error("invalid_request")
         if not is_protocol_path(self.config,path):return await error("not_found",404)
