@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a14 — candidate
+
+- Modeless native OAuth approval with live asynchronous refresh, expiry countdown, project permissions and explicit Approve/Deny confirmation.
+- New-request notification, deduplicated pending authorizations, separate approval/callback/token exchange status and refresh tracking.
+- No automatic consent or new remote approval endpoint.
+
 ## 0.1.0a13 — candidate
 
 - Direct managed HTTP MCP OAuth discovery and public client registration.
