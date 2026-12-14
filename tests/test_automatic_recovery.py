@@ -70,6 +70,12 @@ class AutomaticRecovery(unittest.TestCase):
             shutil.rmtree(root)
             shutil.rmtree(db.parent/(db.name+".objects"))
             self.assertEqual(backup.verify(copy)["integrity"],"ok")
+            dest=base/"reconstructed"
+            materialized=backup.materialize(copy,rid,result["checkpoint_id"],dest)
+            self.assertEqual(materialized["state"],"COMPLETE")
+            self.assertEqual(len(list(dest.glob("*.txt"))),2001)
+            self.assertTrue(all(p.read_bytes()==b"same" for p in dest.glob("*.txt")))
+            with self.assertRaises(ValueError):backup.materialize(copy,rid,result["checkpoint_id"],dest)
             recovered=Service(copy/"index.sqlite3")
             try:
                 cp,files=recovery.entries(recovered,rid,result["checkpoint_id"])
