@@ -1,0 +1,192 @@
+"""Direct MCP OAuth 2.1 authorization with explicit local-owner pairing.
+
+Public clients use authorization code + S256 PKCE. No remote approval endpoint.
+The configured HTTPS origin is trusted explicitly, never inferred from headers.
+"""
+import base64, contextlib, hashlib, html, json, re, secrets, sqlite3, time
+from pathlib import Path
+from urllib.parse import urlsplit, urlencode, parse_qs, urlunsplit
+
+def digest(s): return hashlib.sha256(s.encode()).hexdigest()
+def pkce(s): return base64.urlsafe_b64encode(hashlib.sha256(s.encode()).digest()).decode().rstrip("=")
+def random(): return secrets.token_urlsafe(32)
+def origin(value):
+    if not value: return ""
+    p=urlsplit(value)
+    if p.scheme!="https" or not p.hostname or p.username or p.password or p.path not in ("","/") or p.query or p.fragment or not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?",p.netloc):
+        raise ValueError("Enter an HTTPS origin without a path, query or credentials")
+    if p.port is not None and not 1<=p.port<=65535: raise ValueError("Invalid port")
+    return "https://"+p.netloc.lower()
+def redirect_ok(value):
+    if not isinstance(value,str) or len(value)>2048 or any(ord(c)<33 for c in value) or "\\" in value: return False
+    try:
+        p=urlsplit(value)
+        return bool(p.hostname and not p.username and not p.password and not p.fragment and
+                    (p.scheme=="https" or (p.scheme=="http" and p.hostname in {"127.0.0.1","localhost","::1"})))
+    except ValueError: return False
+def binding(config):
+    return digest(json.dumps({k:config.get(k) for k in ("token","roots","role","port","public_origin")},sort_keys=True))
+def store_path(db): return Path(db).with_name(Path(db).name+".oauth.sqlite3")
+
+class Store:
+    def __init__(self,db,config):
+        self.path=store_path(db);self.binding=binding(config)
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        if not self.path.exists():
+            import os
+            try:
+                fd=os.open(self.path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
+            except FileExistsError: pass
+        with self.tx(): pass
+    @contextlib.contextmanager
+    def tx(self):
+        c=sqlite3.connect(self.path,timeout=10)
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("CREATE TABLE IF NOT EXISTS oauth(kind TEXT, id TEXT, binding TEXT, expiry INTEGER, data TEXT, PRIMARY KEY(kind,id))")
+            c.execute("DELETE FROM oauth WHERE expiry<=? OR binding!=?",(int(time.time()),self.binding))
+            yield c
+            c.commit()
+        except BaseException:
+            c.rollback();raise
+        finally:c.close()
+    def get(self,c,kind,key):
+        row=c.execute("SELECT data FROM oauth WHERE kind=? AND id=?",(kind,key)).fetchone()
+        return json.loads(row[0]) if row else None
+    def put(self,c,kind,key,data,ttl):
+        cap={"client":256,"pending":64,"code":128,"access":512,"refresh":512}[kind]
+        if not self.get(c,kind,key) and c.execute("SELECT count(*) FROM oauth WHERE kind=?",(kind,)).fetchone()[0]>=cap:
+            raise ValueError("OAuth capacity reached; retry later")
+        c.execute("INSERT OR REPLACE INTO oauth VALUES(?,?,?,?,?)",(kind,key,self.binding,int(time.time())+ttl,json.dumps(data)))
+    def delete(self,c,kind,key):c.execute("DELETE FROM oauth WHERE kind=? AND id=?",(kind,key))
+    def pending(self):
+        with self.tx() as c:
+            return [json.loads(r[0]) for r in c.execute("SELECT data FROM oauth WHERE kind='pending'") if not json.loads(r[0]).get("decision")]
+    def decide(self,code,approve):
+        with self.tx() as c:
+            for key,raw in c.execute("SELECT id,data FROM oauth WHERE kind='pending'").fetchall():
+                d=json.loads(raw)
+                if secrets.compare_digest(d["pairing"],code.upper()) and not d.get("decision"):
+                    d["decision"]="approve" if approve else "deny"
+                    self.put(c,"pending",key,d,120);return
+            raise ValueError("Unknown or expired pairing code")
+    def revoke_all(self):
+        with self.tx() as c:c.execute("DELETE FROM oauth")
+    def valid(self,token):
+        if not token or len(token)>256:return False
+        with self.tx() as c:return bool(self.get(c,"access",digest(token)))
+
+class OAuth:
+    def __init__(self,app,db,config):
+        self.app=app;self.config=config;self.port=config["port"];self.store=Store(db,config)
+        self.local=f"http://127.0.0.1:{self.port}"
+        self.issuer=origin(config.get("public_origin","")) or self.local
+        self.resource=self.issuer+"/mcp"
+        self.metadata=self.issuer+"/.well-known/oauth-protected-resource/mcp"
+        self.hosts={f"127.0.0.1:{self.port}",f"localhost:{self.port}",urlsplit(self.issuer).netloc}
+        self.origins={self.local,f"http://localhost:{self.port}",self.issuer}
+    async def __call__(self,scope,receive,send):
+        if scope["type"]!="http":return await self.app(scope,receive,send)
+        h=dict(scope["headers"]);path=scope["path"];method=scope["method"]
+        async def reply(status,data,headers=(),ctype="application/json"):
+            body=json.dumps(data).encode() if ctype=="application/json" else data.encode()
+            await send({"type":"http.response.start","status":status,"headers":[(b"content-type",ctype.encode()),(b"cache-control",b"no-store"),(b"referrer-policy",b"no-referrer"),(b"x-content-type-options",b"nosniff"),*headers]})
+            await send({"type":"http.response.body","body":body})
+        async def move(url):await reply(303,"",[(b"location",url.encode("ascii"))],"text/plain")
+        async def error(name,status=400):await reply(status,{"error":name})
+        async def body():
+            data=b""
+            while True:
+                m=await receive()
+                if m["type"]!="http.request":raise ValueError("Disconnected")
+                data+=m.get("body",b"")
+                if len(data)>16384:raise ValueError("Request too large")
+                if not m.get("more_body"):return data
+        def fields(raw):
+            p=parse_qs(raw,keep_blank_values=True,max_num_fields=32)
+            if any(len(v)!=1 for v in p.values()):raise ValueError("Duplicate parameter")
+            return {k:v[0] for k,v in p.items()}
+        def callback(d,params):
+            if d.get("state") is not None:params["state"]=d["state"]
+            p=urlsplit(d["redirect_uri"]);query=p.query+("&" if p.query else "")+urlencode(params)
+            return urlunsplit((p.scheme,p.netloc,p.path,query,""))
+        if h.get(b"host",b"").decode("ascii","ignore").lower() not in self.hosts or (h.get(b"origin") and h[b"origin"].decode("ascii","ignore") not in self.origins):
+            return await error("forbidden",403)
+        if path in {"/.well-known/oauth-protected-resource","/.well-known/oauth-protected-resource/mcp"} and method=="GET":
+            return await reply(200,{"resource":self.resource,"authorization_servers":[self.issuer],"bearer_methods_supported":["header"],"scopes_supported":["mcp"]})
+        if path=="/.well-known/oauth-authorization-server" and method=="GET":
+            return await reply(200,{"issuer":self.issuer,"authorization_endpoint":self.issuer+"/authorize","token_endpoint":self.issuer+"/token","registration_endpoint":self.issuer+"/register","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"],"scopes_supported":["mcp"]})
+        if path=="/.well-known/openid-configuration":return await error("not_found",404)
+        try:
+            if path=="/register" and method=="POST":
+                d=json.loads(await body())
+                if not isinstance(d,dict):raise ValueError("Invalid client")
+                uris=d.get("redirect_uris",[])
+                if not isinstance(uris,list) or not 1<=len(uris)<=8 or not all(redirect_ok(u) and u.isascii() for u in uris):
+                    return await error("invalid_redirect_uri")
+                if d.get("token_endpoint_auth_method","none")!="none":return await error("invalid_client_metadata")
+                if not isinstance(d.get("client_name",""),str):raise ValueError("Invalid name")
+                if any(x not in ["authorization_code","refresh_token"] for x in d.get("grant_types",["authorization_code"])) or d.get("response_types",["code"])!=["code"]:
+                    return await error("invalid_client_metadata")
+                cid=random();client={"client_id":cid,"client_name":d.get("client_name","Unnamed MCP client")[:120],"redirect_uris":uris,"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}
+                with self.store.tx() as c:self.store.put(c,"client",cid,client,90*86400)
+                return await reply(201,client)
+            if path=="/authorize" and method=="GET":
+                q=fields(scope.get("query_string",b"").decode())
+                if "request" in q:
+                    if len(q)!=1:return await error("invalid_request")
+                    with self.store.tx() as c:
+                        d=self.store.get(c,"pending",q["request"])
+                        if not d:return await error("expired_request")
+                        decision=d.get("decision")
+                        if decision:
+                            self.store.delete(c,"pending",q["request"])
+                            if decision=="approve":
+                                code=random();self.store.put(c,"code",digest(code),d,120)
+                                url=callback(d,{"code":code})
+                            else:url=callback(d,{"error":"access_denied"})
+                        else:url=None
+                    if url:return await move(url)
+                    page='<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>YakIndex approval</title></head><body><h1>Approve YakIndex connection</h1><p>Client: '+html.escape(d["client_name"])+'</p><p>Open the YakIndex tray on the host computer, choose Approve MCP connection, and enter this code:</p><h2>'+html.escape(d["pairing"])+'</h2><p>Keep this page open. Access is granted only after local approval.</p></body></html>'
+                    return await reply(200,page,[(b"content-security-policy",b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")],"text/html; charset=utf-8")
+                with self.store.tx() as c:
+                    client=self.store.get(c,"client",q.get("client_id",""))
+                    if not client or q.get("redirect_uri") not in client["redirect_uris"]:return await error("invalid_client_or_redirect")
+                    if q.get("response_type")!="code" or q.get("code_challenge_method")!="S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43}",q.get("code_challenge","")) or q.get("scope","mcp")!="mcp" or q.get("resource",self.resource)!=self.resource:
+                        return await error("invalid_request")
+                    rid=random();d={"client_id":client["client_id"],"client_name":client["client_name"],"redirect_uri":q["redirect_uri"],"challenge":q["code_challenge"],"state":q.get("state"),"pairing":secrets.token_hex(6).upper(),"resource":self.resource}
+                    self.store.put(c,"pending",rid,d,600)
+                return await move(self.issuer+"/authorize?"+urlencode({"request":rid}))
+            if path=="/token" and method=="POST":
+                if not h.get(b"content-type",b"").startswith(b"application/x-www-form-urlencoded"):return await error("invalid_request")
+                q=fields((await body()).decode());grant=q.get("grant_type");cid=q.get("client_id","")
+                with self.store.tx() as c:
+                    if not self.store.get(c,"client",cid):return await error("invalid_client")
+                    if q.get("resource",self.resource)!=self.resource or q.get("scope","mcp")!="mcp":return await error("invalid_target")
+                    if grant=="authorization_code":
+                        key=digest(q.get("code",""));d=self.store.get(c,"code",key);v=q.get("code_verifier","")
+                        if not d or d["client_id"]!=cid or d["redirect_uri"]!=q.get("redirect_uri") or not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}",v) or not secrets.compare_digest(pkce(v),d["challenge"]):return await error("invalid_grant")
+                        self.store.delete(c,"code",key)
+                    elif grant=="refresh_token":
+                        key=digest(q.get("refresh_token",""));d=self.store.get(c,"refresh",key)
+                        if not d or d["client_id"]!=cid:return await error("invalid_grant")
+                        self.store.delete(c,"refresh",key)
+                        self.store.delete(c,"access",d["access"])
+                    else:return await error("unsupported_grant_type")
+                    access=random();refresh=random();a=digest(access)
+                    self.store.put(c,"access",a,{"client_id":cid},3600)
+                    self.store.put(c,"refresh",digest(refresh),{"client_id":cid,"access":a},30*86400)
+                return await reply(200,{"access_token":access,"token_type":"Bearer","expires_in":3600,"refresh_token":refresh,"scope":"mcp"})
+        except (ValueError,TypeError,KeyError,UnicodeError):return await error("invalid_request")
+        if path!="/mcp":return await error("not_found",404)
+        auth=h.get(b"authorization",b"")
+        supplied=auth[7:].decode("ascii","ignore") if auth.startswith(b"Bearer ") else ""
+        if not (secrets.compare_digest(supplied,self.config["token"]) or self.store.valid(supplied)):
+            challenge='Bearer resource_metadata="'+self.metadata+'"'
+            if auth:challenge+=', error="invalid_token"'
+            return await reply(401,{"error":"invalid_token" if auth else "authorization_required"},[(b"www-authenticate",challenge.encode())])
+        # The SDK sees only the already validated local authority. Do not pass
+        # OAuth credentials or untrusted forwarded headers into the tool server.
+        scope=dict(scope)
+        scope["headers"]=[(k,v) for k,v in scope["headers"] if k not in {b"host",b"origin",b"authorization",b"forwarded",b"x-forwarded-host",b"x-forwarded-proto"}]+[(b"host",f"127.0.0.1:{self.port}".encode())]
+        return await self.app(scope,receive,send)

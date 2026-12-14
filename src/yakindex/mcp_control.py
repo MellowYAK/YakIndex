@@ -30,7 +30,7 @@ def configure(db,roots,role,port):
     finally:svc.close()
     roots=sorted(set(roots))
     token=old['token'] if old and old['roots']==roots and old['role']==role else secrets.token_urlsafe(48)
-    private_write(config,{'roots':roots,'role':role,'port':port,'token':token})
+    private_write(config,{'roots':roots,'role':role,'port':port,'token':token,**({'public_origin':old['public_origin']} if old and old.get('public_origin') else {})})
     return status(db)
 def control(s,action):
     req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/_yakindex/{action}",data=b'{}' if action=='shutdown' else None,headers={'Authorization':'Bearer '+s['control_token']},method='POST' if action=='shutdown' else 'GET')
@@ -41,7 +41,7 @@ def identity(s):
     except (OSError,ValueError,KeyError):return None
 def status(db):
     cp,rp=paths(db);c=load(cp);s=load(rp);i=identity(s) if s else None
-    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'transport':'streamable-http','stdio':'independent on-demand local clients'}
+    return {'state':'ACTIVE' if i else ('STALE' if orphaned(s) else 'UNREACHABLE') if s else 'STOPPED','configured':bool(c),'version':i.get('version') if i else None,'pid':s['pid'] if s else None,'url':f"http://127.0.0.1:{s['port'] if s else c['port']}/mcp" if s or c else None,'roots':i['roots'] if i else c['roots'] if c else [],'role':i['role'] if i else c['role'] if c else None,'config_path':str(cp),'public_url':c['public_origin']+'/mcp' if c and c.get('public_origin') else None,'transport':'streamable-http','stdio':'independent on-demand local clients'}
 def serve(db):
     from .lifecycle import Session
     c=load(paths(db)[0])
@@ -49,7 +49,8 @@ def serve(db):
     with Session(db,"managed-mcp",c["port"]) as session:return _serve(db,session)
 
 def _serve(db,session):
-    from .mcp_server import build,Bearer
+    from .mcp_server import build
+    from .oauth import OAuth
     from .access import Access
     import uvicorn,threading
     cp,rp=paths(db);c=load(cp)
@@ -58,7 +59,7 @@ def _serve(db,session):
     private_write(rp,s,True)
     try:
         from .lifecycle import DrainingAccess
-        gate=DrainingAccess(Access(db,c['roots'],c['role']));m=build(gate);app=Bearer(m.streamable_http_app(host='127.0.0.1',max_sessions=16,max_request_body_size=131072),c['token'],c['port'])
+        gate=DrainingAccess(Access(db,c['roots'],c['role']));m=build(gate);app=OAuth(m.streamable_http_app(host='127.0.0.1',max_sessions=16,max_request_body_size=131072),db,c)
         async def wrapped(scope,receive,send):
             if scope['type']=='http' and scope.get('path','').startswith('/_yakindex/'):
                 h=dict(scope['headers']);host=h.get(b'host',b'');origin=h.get(b'origin');allowed={f"127.0.0.1:{c['port']}".encode(),f"localhost:{c['port']}".encode()}
@@ -68,7 +69,7 @@ def _serve(db,session):
                 elif valid and scope['path']=='/_yakindex/shutdown' and scope['method']=='POST':code=200;data={'instance_id':s['instance_id'],'state':'STOPPING'};threading.Thread(target=stop,daemon=True).start()
                 await send({'type':'http.response.start','status':code,'headers':[(b'content-type',b'application/json')]});await send({'type':'http.response.body','body':json.dumps(data).encode()});return
             await app(scope,receive,send)
-        server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',));
+        server=uvicorn.Server(uvicorn.Config(wrapped,host='127.0.0.1',port=c['port'],log_level='warning',access_log=False,proxy_headers=False));
         def stop():gate.drain();server.should_exit=True
         session.monitor(stop);server.run()
     finally:
@@ -102,9 +103,23 @@ def stop(db):
     if rp.exists():raise ValueError('MCP shutdown record not cleared')
     return status(db)
 def main():
-    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);a=p.parse_args();db=a.db.resolve()
+    p=argparse.ArgumentParser(prog='yakindex-mcp-control');p.add_argument('action',choices=['configure','start','stop','status','serve','oauth-origin','oauth-pending','oauth-approve','oauth-deny','oauth-revoke-all']);p.add_argument('--db',type=Path,default=default_db());p.add_argument('--root',action='append',default=[]);p.add_argument('--role',choices=['read','write','review'],default='read');p.add_argument('--port',type=int);p.add_argument('--origin',default='');p.add_argument('--code',default='');a=p.parse_args();db=a.db.resolve()
     try:
         if a.action=='serve':serve(db);return
+        if a.action.startswith('oauth-'):
+            from .oauth import Store,origin
+            cp,rp=paths(db);c=load(cp)
+            if not c:raise ValueError('Configure MCP scope first')
+            if a.action=='oauth-origin':
+                if rp.exists() and not recover(rp,load(rp)):raise ValueError('Stop MCP before changing the public origin')
+                c['public_origin']=origin(a.origin);private_write(cp,c);result=status(db)
+            else:
+                store=Store(db,c)
+                if a.action=='oauth-pending':
+                    result={'pending':[{k:d[k] for k in ('client_name','redirect_uri','pairing')} for d in store.pending()],'role':c['role'],'roots':c['roots']}
+                elif a.action=='oauth-revoke-all':store.revoke_all();result={'state':'REVOKED'}
+                else:store.decide(a.code,a.action=='oauth-approve');result={'state':'APPROVED' if a.action=='oauth-approve' else 'DENIED'}
+            print(json.dumps(result,ensure_ascii=True));return
         result=configure(db,a.root,a.role,a.port) if a.action=='configure' else {'start':start,'stop':stop,'status':status}[a.action](db)
         print(json.dumps(result,ensure_ascii=True))
     except (ValueError,OSError,KeyError) as exc:raise SystemExit(str(exc))
