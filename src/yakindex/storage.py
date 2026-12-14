@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==19:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==20:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
