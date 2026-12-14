@@ -1,9 +1,7 @@
 name: Direct MCP OAuth candidate
 on:
-  push:
-    branches: ['development/oauth-approval-a14']
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

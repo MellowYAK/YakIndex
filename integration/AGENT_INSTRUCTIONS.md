@@ -88,3 +88,7 @@ Owner-local YAKINDEX_JOB_MAX_ATTEMPTS (default 3) bounds retry of a fenced local
 Functional profiles: analysis_submit proposal and catalog_submit items accept optional profile fields human_name, description, role, entrypoint, configuration, permissions, runtime, limitations, tags, categories, aliases_by_language, activation_channels, related_capability_ids, dependency_ids, service_ids and symbol_ids. References must be in the same root and symbol references must belong to source anchors. Authorized review is mandatory. Use catalog_plan coverage, catalog_get functional_context, capability_get functional_context and work_audit functional_coverage. Unknown is not complete; inspect explicit gaps and runtime evidence separately. feature_suggest is advisory only.
 
 UI localization rule: every user-facing label, hint, error message and status caption is resolved through an i18n key, with identical key sets for en/he/ru. Never hardcode translated UI text in components. Protocol identifiers and user-authored content retain their original values; display protocol states via localized labels. Preserve the mandatory corruption guard.
+
+## Development delivery policy
+
+Implement, build, install, deploy and deliver. Optional acceptance, browser acceptance, regression suites and dry runs are manual and performed only when explicitly requested. Customer acceptance is separate from deployment. Mandatory build, security and safe migration requirements remain in place. Never report unrun checks as passed. All UI captions use translation keys.

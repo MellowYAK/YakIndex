@@ -16,3 +16,7 @@ Use integration/AGENT_INSTRUCTIONS.md for the universal YakIndex workflow, inclu
 Use work_prepare for local-heavy processing and work_audit before handoff. The developer/local model supplies semantic names, descriptions, tags and functional links; if missing, an authorized external brain resumes only the outstanding semantic work. Never repeat unchanged work or claim coverage without evidence.
 
 Durable indexing: defer=true submits local technical work, not a completed task. An active API or authorized MCP host drains the queue; use job_status with the original root ID, or job_list after reconnect. Inspect work_audit after technical completion; review/semantic gaps persist independently of the client. UNCONFIRMED requires investigation, not automatic replay. Never equate technical COMPLETE with total project completion.
+
+## Development delivery policy
+
+Implement, build, install, deploy and deliver. Optional acceptance, browser acceptance, regression suites and dry runs are manual and performed only when explicitly requested. Customer acceptance is separate from deployment. Mandatory build, security and safe migration requirements remain in place. Never report unrun checks as passed. All UI captions use translation keys.
