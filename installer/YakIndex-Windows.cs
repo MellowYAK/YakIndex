@@ -69,7 +69,7 @@ static class Program {
   Dictionary<string,object> e,m,a;
   System.Windows.Forms.Timer oauthTimer=new System.Windows.Forms.Timer();
   bool oauthPolling,oauthDeciding,oauthFresh;Dictionary<string,object> oauthData;
-  HashSet<string> notified=new HashSet<string>();Form approvalForm;TextBox approvalCode,approvalDetails,approvalHistory;Label approvalStatus;Button approveButton,denyButton;string receiptId="";ToolStripMenuItem title,activity,ms,start,stop,open,mstart,mstop,settings,copy,config,exit;
+  HashSet<string> notified=new HashSet<string>(),completedNotified=new HashSet<string>();Form approvalForm;TextBox approvalCode,approvalDetails,approvalHistory;Label approvalStatus;Button approveButton,denyButton;string receiptId="";ToolStripMenuItem title,activity,ms,start,stop,open,mstart,mstop,settings,copy,config,exit;
   ToolStripMenuItem Item(string text,Action action){var i=new ToolStripMenuItem(text);if(action==null)i.Enabled=false;else i.Click+=(s,x)=>action();menu.Items.Add(i);return i;}
   void Sep(){menu.Items.Add(new ToolStripSeparator());}
   public Tray(EventWaitHandle ev){
@@ -118,6 +118,9 @@ static class Program {
     oauthData=data;oauthFresh=true;
     var ids=A(data,"pending").Select(D).Where(r=>Remaining(r,"expires_at")>0).Select(r=>S(r,"request_id")).ToArray();
     notified.IntersectWith(ids);bool fresh=false;foreach(string id in ids)if(id!=""&&notified.Add(id))fresh=true;
+    var completed=A(data,"recent").Select(D).Where(r=>S(r,"state")=="token_exchanged"||S(r,"state")=="token_refreshed").Select(r=>S(r,"request_id")).ToArray();
+    completedNotified.IntersectWith(completed);bool connected=false;foreach(string id in completed)if(id!=""&&completedNotified.Add(id)&&id==receiptId)connected=true;
+    if(connected)icon.ShowBalloonTip(5000,"YakIndex MCP","Connection authorized: token exchange completed.",ToolTipIcon.Info);
     if(fresh){icon.ShowBalloonTip(6000,"YakIndex MCP","New OAuth connection request. Review the client and paste its browser code. No access has been granted.",ToolTipIcon.Info);if(approvalForm==null)ShowApproval(false);}
    }catch(Exception){oauthFresh=false;}
    finally{oauthPolling=false;RenderApproval();}
