@@ -43,7 +43,7 @@ class EventJournal(FileSystemEventHandler):
             with svc.conn:svc.conn.executemany("INSERT INTO fs_event(root_id,session_id,event_type,path,dest_path,observed_at,detail) VALUES(?,?,?,?,?,?,?)",[(rid,session,*row) for row in rows])
         return len(rows)
 
-def watch(db,root_id,interval=2.0,stop=None,on_result=None,on_ready=None):
+def watch(db,root_id,interval=2.0,stop=None,on_result=None,on_ready=None,queued=False):
     if interval<0.5:raise ValueError("Minimum interval is 0.5 seconds")
     svc=Service(db);observer=Observer();session=uid();started=False
     def marker(kind,detail):
@@ -54,12 +54,27 @@ def watch(db,root_id,interval=2.0,stop=None,on_result=None,on_ready=None):
         observer.start();started=True
         marker("session_start",{"backend":type(observer).__name__,"coverage":"BEST_EFFORT_NATIVE_EVENTS"})
         if on_ready:on_ready()
-        dirty=True;last_scan=0.0
+        dirty=True;last_scan=0.0;pending=None
         while stop is None or not stop.is_set():
             dirty=bool(journal.drain(svc,root_id,session)) or dirty
             if not observer.is_alive():
                 marker("coverage_gap",{"reason":"observer stopped"});raise RuntimeError("Filesystem observer stopped")
-            if dirty or time.monotonic()-last_scan>=60:
+            if queued:
+                from . import jobs
+                if pending:
+                    job=jobs.status(svc,root_id,pending)
+                    if job["state"] not in {"QUEUED","RUNNING"}:
+                        pending=None
+                        if on_result:on_result({"job_id":job["id"],"state":job["state"],"result":job["result"]})
+                if not pending and (dirty or time.monotonic()-last_scan>=60):
+                    if stop is not None and stop.is_set():break
+                    active=jobs.existing(svc.conn,root_id)
+                    job=active or jobs.enqueue(svc,root_id)
+                    pending=job["id"];last_scan=time.monotonic()
+                    # An existing job may already be scanning; retain dirty state
+                    # until a new scan can be queued after its terminal result.
+                    dirty=bool(active) or job["state"]=="RUNNING"
+            elif dirty or time.monotonic()-last_scan>=60:
                 result=svc.index(root_id);last_scan=time.monotonic()
                 dirty=bool(journal.drain(svc,root_id,session))
                 if on_result:on_result(result)
