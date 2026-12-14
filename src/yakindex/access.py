@@ -5,8 +5,8 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
-WRITE={"analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
+READ={"feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
 REVIEW={"analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
 OWNER={"retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
@@ -82,6 +82,14 @@ class Access:
                     fid=args.get("feature_id");limit=args.get("limit",50);offset=args.get("offset",0)
                     actor=args.get("actor","authorized-"+self.role)
                     if op=="feature_create":result=f.create(svc,rid,args["original"],args.get("title"),args.get("source","USER"),args.get("source_ref",""),args.get("priority","UNSPECIFIED"),args.get("allow_duplicate",False),actor)
+                    elif op=="feature_image_put":
+                        from .feature_images import put
+                        result=put(svc,rid,fid,args["name"],args["mime"],args["content"],args["expected_revision"],actor)
+                    elif op=="feature_image_read":
+                        from .feature_images import read
+                        result=read(svc,rid,fid,args["image_id"])
+                    elif op=="feature_import":result=f.import_ideas(svc,rid,args["items"],args.get("source_ref",""),actor)
+                    elif op=="feature_handoff":result=f.handoff(svc,rid)
                     elif op=="feature_update":result=f.update(svc,rid,fid,args["changes"],args["expected_revision"],actor,self.role in {"review","owner"})
                     elif op=="feature_link":result=f.link(svc,rid,fid,args["kind"],args["target_id"],args["expected_revision"],args.get("requirement_id",""),args.get("sha256",""),args.get("note",""),actor)
                     elif op=="feature_merge":result=f.merge(svc,rid,args["source_id"],args["target_id"],args["source_revision"],args["target_revision"],args["reason"],actor)

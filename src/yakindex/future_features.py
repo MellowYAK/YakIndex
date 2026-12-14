@@ -118,7 +118,8 @@ def status(s,rid,fid):
             "links":links,"dependencies":deps,"blocked_by":blocked,"regression_review_required":stale,
             "runtime_verified":False,"note_code":"FEATURE_RUNTIME_REQUIRES_EXPLICIT_LEDGER_EVIDENCE"}
 def get(s,rid,fid):
-    f=row(s.conn,rid,fid);return {**f,"implementation":status(s,rid,fid)}
+    from .feature_images import metadata
+    f=row(s.conn,rid,fid);return {**f,"implementation":status(s,rid,fid),"images":metadata(s,rid,fid)}
 def update(s,rid,fid,changes,expected_revision,actor="external-client",review=False):
     if not isinstance(changes,dict) or not changes or set(changes)-EDITABLE:raise ValueError("FEATURE_INVALID_CHANGES")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
@@ -247,3 +248,34 @@ def code_candidates(s,rid,query,limit):
 def suggest(s,rid,query="",limit=10):
     s.root(rid);limit=min(50,max(1,int(limit)))
     return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":roadmap(s,rid,limit),"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
+
+def import_ideas(s,rid,items,source_ref="",actor="external-client"):
+    """Explicit extracted ideas only; duplicate review is preserved per item."""
+    if not isinstance(items,list) or not items:raise ValueError("FEATURE_IMPORT_ITEMS_REQUIRED")
+    text(source_ref)
+    for item in items:
+        if not isinstance(item,dict) or set(item)-{"original","title","priority","source_ref"}:
+            raise ValueError("FEATURE_INVALID_IMPORT_ITEM")
+        text(item.get("original"),True)
+        if item.get("title") is not None:text(item["title"],True,240)
+        if item.get("priority","UNSPECIFIED") not in PRIORITIES:raise ValueError("FEATURE_INVALID_PRIORITY")
+        text(item.get("source_ref",source_ref))
+    results=[]
+    for item in items:
+        try:
+            result=create(s,rid,item["original"],item.get("title"),"IMPORT",item.get("source_ref",source_ref),item.get("priority","UNSPECIFIED"),False,actor)
+            results.append(result)
+        except (ValueError,OSError) as exc:
+            results.append({"state":"ERROR","error":str(exc),"created":False})
+    return {"items":results,"created_count":sum(bool(x.get("created")) for x in results),"duplicate_count":sum(x.get("state")=="DUPLICATE_REVIEW_REQUIRED" for x in results),"automatic_development":False}
+
+def handoff(s,rid):
+    """Portable explicit planning snapshot; never a new execution authorization."""
+    s.root(rid)
+    ids=[r[0] for r in s.conn.execute("SELECT id FROM future_feature WHERE root_id=? ORDER BY number",(rid,))]
+    items=[]
+    for fid in ids:
+        f=get(s,rid,fid)
+        f["history"]=[{**dict(r),"detail":json.loads(r["detail"])} for r in s.conn.execute("SELECT * FROM future_feature_event WHERE root_id=? AND feature_id=? ORDER BY rowid",(rid,fid))]
+        items.append(f)
+    return {"root_id":rid,"generated_at":now(),"features":items,"open_feature_ids":[f["id"] for f in items if f["state"] not in {"IMPLEMENTED","REJECTED","MERGED"} or (f["state"]=="IMPLEMENTED" and f["implementation"]["evidence_state"]=="REVIEW_REQUIRED")],"automatic_development":False,"image_bytes_included":False,"image_bytes_operation":"feature_image_read"}
