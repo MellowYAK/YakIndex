@@ -8,7 +8,7 @@ DEFAULT_MCP_ROLE="write"
 READ={"workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
 REVIEW={"work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
-OWNER={"customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
+OWNER={"release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -46,7 +46,12 @@ class Access:
                 if self.role!="owner":raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                 svc=Service(self.db)
                 from . import retention,backup
-                if op=="customer_acceptance":
+                if op in {"release_evidence_build","release_evidence_installed"}:
+                    if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
+                    from . import release_evidence
+                    if op=="release_evidence_build":data=release_evidence.build(svc,rid,args["version_id"],args["bundle"])
+                    else:data=release_evidence.installed(svc,rid,args["version_id"],args["folder"],args.get("active",False))
+                elif op=="customer_acceptance":
                     if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                     data=ledger.acceptance_record(svc,rid,args["version_id"],args["decision"],args["note"])
                 elif op=="retention_preview":data=retention.preview(svc)

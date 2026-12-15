@@ -68,7 +68,10 @@ def invalidate(c,rid):
     rows=c.execute("SELECT v.* FROM capability_version v JOIN capability cap ON cap.id=v.capability_id WHERE cap.root_id=? AND v.rowid=(SELECT max(w.rowid) FROM capability_version w WHERE w.capability_id=v.capability_id)",(rid,)).fetchall()
     for v in rows:
         changed=source_status(c,rid,v)["state"]!="CURRENT"
-        if changed and _state(c,v["id"])["verification"]!="STALE":_event(c,v["id"],"verification","STALE","Linked source changed","index")
+        if changed:
+            states=_state(c,v["id"])
+            if states["verification"]!="STALE":_event(c,v["id"],"verification","STALE","Linked source changed","index")
+            if states["source_review"]!="STALE":_event(c,v["id"],"source_review","STALE","Source identity changed","index")
 def external_evidence(s,rid,vid,check_name,expected,actual,actor):
     _version(s,rid,vid)
     eid=uid()
@@ -91,7 +94,9 @@ def local_check(s,rid,vid,check_name,expected,actual,started_at,finished_at,exit
         eid=uid();result="PASS" if passed else "FAIL"
         c.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(eid,vid,"LOCAL_CHECK",check_name,js(expected),js(actual),result,started_at,finished_at,now(),digest,js({"python":sys.version,"platform":platform.platform(),"exit_code":exit_code}),actor))
         previous_pass=c.execute("SELECT 1 FROM evidence e JOIN capability_version v ON v.id=e.version_id WHERE v.capability_id=? AND e.trust='LOCAL_CHECK' AND e.result='PASS' AND v.id<>?",(v["capability_id"],vid)).fetchone()
-        state="VERIFIED" if passed else ("REGRESSION" if previous_pass else "FAILED")
+        pending_failure=c.execute("SELECT 1 FROM evidence e WHERE e.version_id=? AND e.trust='LOCAL_CHECK' AND e.result='FAIL' AND e.rowid=(SELECT max(x.rowid) FROM evidence x WHERE x.version_id=e.version_id AND x.check_name=e.check_name AND x.trust='LOCAL_CHECK')",(vid,)).fetchone()
+        state="VERIFIED" if passed and not pending_failure else ("REGRESSION" if previous_pass else "FAILED")
+        c.execute("INSERT INTO evidence_provenance VALUES(?,?,?,?,?,?,?,?)",(eid,rid,"LOCAL_CHECK",v["commit_id"],None,digest,now(),js({"exit_code":exit_code,"started_at":started_at,"finished_at":finished_at})))
         _event(c,vid,"verification",state,"Actual local check compared expected/actual",actor,eid)
         c.commit();return {"evidence_id":eid,"result":result,"verification":state,"artifact_sha256":digest}
     except BaseException:c.rollback();raise
@@ -118,7 +123,9 @@ def history(s,rid,cid):
         v=dict(row);vid=v["id"];v["states"]=_state(s.conn,vid);v["source_status"]=source_status(s.conn,rid,v)
         v["checkpoint"]=next((dict(x) for x in s.conn.execute("SELECT id AS checkpoint_id,kind,created_at FROM source_checkpoint WHERE version_id=?",(vid,))),None)
         v["events"]=[dict(e) for e in s.conn.execute("SELECT * FROM version_event WHERE version_id=? ORDER BY rowid",(vid,))]
-        v["evidence"]=[dict(e) for e in s.conn.execute("SELECT * FROM evidence WHERE version_id=? ORDER BY rowid",(vid,))];out.append(v)
+        v["evidence"]=[dict(e) for e in s.conn.execute("SELECT e.*,p.kind AS evidence_kind,p.source_ref,p.metadata AS provenance FROM evidence e LEFT JOIN evidence_provenance p ON p.evidence_id=e.id AND p.root_id=? WHERE e.version_id=? ORDER BY e.rowid",(rid,vid))]
+        v["feature_links"]=[dict(x) for x in s.conn.execute("SELECT f.id AS feature_id,f.title,l.requirement_id,l.id AS link_id FROM future_feature_link l JOIN future_feature f ON f.id=l.feature_id WHERE f.root_id=? AND l.kind='VERSION' AND l.target_id=?",(rid,vid))]
+        out.append(v)
     defects=[]
     for row in s.conn.execute("SELECT * FROM defect WHERE capability_id=? ORDER BY rowid",(cid,)):
         d=dict(row);d["repairs"]=[dict(r) for r in s.conn.execute("SELECT * FROM repair WHERE defect_id=?",(d["id"],))];defects.append(d)
@@ -127,5 +134,8 @@ def history(s,rid,cid):
 def acceptance_record(s,rid,vid,decision,note,actor="local-owner"):
     _version(s,rid,vid)
     if decision not in {"CUSTOMER_ACCEPTED","REJECTED"} or not note.strip():raise ValueError("Explicit acceptance decision and note required")
-    with s.conn:_event(s.conn,vid,"acceptance",decision,note,actor)
-    return {"version_id":vid,"acceptance":decision}
+    eid=uid();at=now()
+    with s.conn:
+        s.conn.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(eid,vid,"CUSTOMER_DECISION","CUSTOMER_ACCEPTANCE",js("EXPLICIT_DECISION"),js(note),decision,None,None,at,None,js({}),actor))
+        _event(s.conn,vid,"acceptance",decision,note,actor,eid)
+    return {"version_id":vid,"acceptance":decision,"evidence_id":eid}
