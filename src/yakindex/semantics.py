@@ -33,6 +33,12 @@ def coverage_current(s,rid):
         if entry["last_rename"] and entry["last_rename"]>entry["recorded_at"]:
             entry["historical_state"]=entry["state"];entry["state"]="STALE"
         out[(entry["asset_id"],entry["sha256"])]=entry
+    from .deep_review import file_states
+    deep=file_states(s.conn,rid)
+    for (aid,h),entry in out.items():
+        d=deep.get(aid)
+        if d and h==d["sha256"] and d["state"]!="COMPLETE" and entry["state"] in {"COMPLETE","NO_CAPABILITY"}:
+            entry["historical_state"]=entry["state"];entry["state"]="PARTIAL";entry["deep_review_state"]=d["state"]
     return out
 def coverage_record(s,rid,aid,sha256,state,note,actor):
     if state not in {"COMPLETE","PARTIAL","NO_CAPABILITY"} or not isinstance(note,str) or not note.strip() or len(note)>4000:raise ValueError("Explicit coverage state and review note required")
@@ -43,6 +49,9 @@ def coverage_record(s,rid,aid,sha256,state,note,actor):
         linked=c.execute("SELECT 1 FROM capability_asset ca JOIN capability cap ON cap.id=ca.capability_id WHERE cap.root_id=? AND ca.asset_id=? AND ca.sha256=? AND cap.semantic_state='CONFIRMED'",(rid,aid,sha256)).fetchone()
         if state=="COMPLETE" and not linked:raise ValueError("Confirm at least one source-bound capability or mark NO_CAPABILITY")
         if state=="NO_CAPABILITY" and linked:raise ValueError("Existing confirmed mapping conflicts with NO_CAPABILITY")
+        if state in {"COMPLETE","NO_CAPABILITY"}:
+            from .deep_review import file_states
+            if file_states(c,rid).get(aid,{}).get("state")!="COMPLETE":raise ValueError("DEEP_REVIEW_REQUIRED")
         # Recheck current disk content using the existing hash-bound reader.
         if s.file_read(rid,aid,1,1)["sha256"]!=sha256:raise ValueError("Source changed")
         entry={"id":uid(),"root_id":rid,"asset_id":aid,"sha256":sha256,"state":state,"note":note,"actor":actor,"recorded_at":now()}

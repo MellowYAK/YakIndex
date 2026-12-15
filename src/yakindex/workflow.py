@@ -67,6 +67,13 @@ def audit(s,rid,limit=4):
         elif t["pending_count"]:
             action={"operation":"catalog_plan","arguments":{"root_id":rid},"required_role":"read"}
         else:action=None
+        from . import deep_review
+        deep=deep_review.report(c,rid,limit)
+        result["deep_review"]=deep
+        if not deep["all_complete"] and deep["files"]:
+            if result["state"] in {"INDEXED_SCOPE_REVIEWED","INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"}:result["state"]="SEMANTIC_WORK_PENDING"
+            if not action or action["operation"]=="analysis_plan":
+                action={"operation":"work_prepare" if deep["by_file_state"].get("NOT_SCANNED") else "review_units_list","arguments":{"root_id":rid},"required_role":"write" if deep["by_file_state"].get("NOT_SCANNED") else "read","reason":"DEEP_REVIEW_REQUIRED"}
         result["next_action"]=action
         result["project_brain"]={"counts":{r[0]:r[1] for r in c.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))},"roadmap_operation":"feature_roadmap","search_operation":"feature_search","development_authorized_by_saved_idea":False}
         result["functional_coverage"]=t["coverage"]

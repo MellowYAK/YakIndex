@@ -5,9 +5,9 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+READ={"review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
-REVIEW={"work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
+REVIEW={"review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
 OWNER={"backup_knowledge_materialize","restore_reconcile","release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
@@ -190,7 +190,13 @@ class Access:
                 elif op=="catalog_pending":result=catalog.pending(svc,rid,args.get("limit",20))
                 elif op=="catalog_submit":result=catalog.submit(svc,rid,args["basis_revision"],args["items"],args.get("actor","external-client"))
                 elif op=="catalog_review":result=catalog.review(svc,rid,args["annotation_ids"],args["decision"],args.get("actor","authorized-reviewer"))
-                elif op=="analysis_plan":result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
+                elif op in {"review_units_list","review_units_submit","analysis_plan"}:
+                    from . import deep_review as deep
+                    if op=="review_units_list":result=deep.listing(svc,rid,args.get("asset_id"),args.get("pending",True),args.get("limit",50),args.get("offset",0))
+                    elif op=="review_units_submit":result=deep.submit(svc,rid,args["expected_revision"],args["items"],args.get("actor","authorized-reviewer"))
+                    else:
+                        result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
+                        result["deep_review"]=deep.report(svc.conn,rid)
                 elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"),args.get("batch_id"),args.get("claim_id"),args.get("lease_seconds"))
                 elif op=="analysis_batch_close":result=semantics.batch_close(svc,rid,args["batch_id"],args["reason"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"),args.get("claim_id"),args.get("lease_generation"))

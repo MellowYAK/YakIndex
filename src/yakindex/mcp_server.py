@@ -145,6 +145,14 @@ def build(access):
     @register()
     def yakindex_catalog_review(root_id:str,annotation_ids:list[str],decision:str,actor:str="authorized-reviewer")->dict:return access.call("catalog_review",root_id,annotation_ids=annotation_ids,decision=decision,actor=actor)
     @register()
+    def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0)->dict:
+        """List current hash-bound function, branch and syntax review units."""
+        return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset)
+    @register()
+    def yakindex_review_units_submit(root_id:str,expected_revision:int,items:list[dict],actor:str="authorized-reviewer")->dict:
+        """Record individual localized source reviews with current source and capability references."""
+        return access.call("review_units_submit",root_id,expected_revision=expected_revision,items=items,actor=actor)
+    @register()
     def yakindex_analysis_plan(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_plan",root_id,max_files=max_files,asset_ids=asset_ids)
     @register()
     def yakindex_analysis_next(root_id:str,max_files:int=6,asset_ids:list[str]|None=None,batch_id:str|None=None,claim_id:str|None=None,lease_seconds:int|None=None)->dict:return access.call("analysis_next",root_id,max_files=max_files,asset_ids=asset_ids,batch_id=batch_id,claim_id=claim_id,lease_seconds=lease_seconds)

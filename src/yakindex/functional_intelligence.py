@@ -88,7 +88,9 @@ def report(s,rid,limit=8):
     for k in ("present","eligible","unhashed","oversized","not_present","linked_confirmed_current"):source[k]+=0
     for k in ("COMPLETE","NO_CAPABILITY","PARTIAL","STALE","NOT_REVIEWED"):coverage[k]+=0
     reviewed=coverage["COMPLETE"]+coverage["NO_CAPABILITY"]
-    return {"basis_revision":basis,"inventory":{"observed_records":observed,"by_status":dict(inventory),
+    from . import deep_review
+    deep=deep_review.report(c,rid,limit)
+    return {"deep_review":deep,"basis_revision":basis,"inventory":{"observed_records":observed,"by_status":dict(inventory),
               "historically_deleted":inventory["deleted"],"excluded_aggregate_is_not_file_count":True},
             "catalog":{"denominator":catalog["present"],"counts":dict(catalog)},
             "source":{"denominator_present":source["present"],"counts":dict(source)},
