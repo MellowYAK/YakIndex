@@ -1,3 +1,10 @@
+## 0.1.0a28.post4 - Symbol evidence and review continuity
+
+- Persist revision impact history and expose bounded changed symbol ranges, lexical call sites and rename candidates.
+- Compare ancestor and parser context and suggest same-root exact-hash relocation without automatic approval.
+- Integrate review queue availability into workflow and handoff without lease secrets.
+- Additive schema 28. Static evidence does not prove runtime behavior; asset-wide invalidation remains conservative.
+
 ## 0.1.0a28.post3 — Incremental review impact
 
 - Track potential source and dependency impact using prior and current static graphs.

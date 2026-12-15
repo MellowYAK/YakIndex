@@ -68,6 +68,7 @@ def token(c,rid,basis):
         "SELECT e.* FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid",
         "SELECT ordinal,source,target,relation,data FROM graph_edge WHERE root_id=? ORDER BY ordinal",
         "SELECT * FROM deep_review_impact WHERE root_id=? ORDER BY asset_id",
+        "SELECT * FROM deep_review_impact_history WHERE root_id=? ORDER BY revision,asset_id",
     ):
         for row in c.execute(sql,(rid,)):
             digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
@@ -145,6 +146,7 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
         result["agent_protocol"]=instructions()
         result["purpose"]=None
         result["deep_review"]=audit["deep_review"]
+        result["review_queue"]=audit["review_queue"]
         result["localization"]=audit["localization"]
         result["graph_resolution"]=graph.resolution_summary(c,rid)
         result["architecture"]={"components_are_recorded_mappings":True,"graph":graph.status(c,rid)}

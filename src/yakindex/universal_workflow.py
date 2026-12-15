@@ -65,6 +65,8 @@ def status(s,rid,role,wid=None,limit=4):
     for v in c.execute("SELECT v.* FROM capability_version v JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? AND v.rowid=(SELECT max(w.rowid) FROM capability_version w WHERE w.capability_id=k.id)",(rid,)):
         if ledger.source_status(c,rid,v)["state"]!="CURRENT" and len(stale)<limit:stale.append({"id":v["id"],"capability_id":v["capability_id"]})
     action=audit["next_action"]
+    if action and action["operation"]=="review_queue_status" and RANK[role]>=RANK["review"] and audit["review_queue"]["available_units"]:
+        action={"operation":"review_queue_claim","arguments":{"root_id":rid},"required_role":"review","reason":"DEEP_REVIEW_REQUIRED"}
     if action:action={**action,"arguments":{"root_id":rid,**action.get("arguments",{})}}
     job=jobs.status(s,rid,w["job_id"]) if w and w["job_id"] else None
     state=audit["state"]

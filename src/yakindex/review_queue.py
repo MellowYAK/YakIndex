@@ -59,7 +59,9 @@ def status(s,rid):
   if v["state"]=="ACTIVE":v["state"]="STALE" if v["basis"]!=basis else "EXPIRED" if v["expires_at"]<=at else "ACTIVE"
   items.append(v)
  n=c.execute("SELECT count(*) FROM deep_review_batch WHERE root_id=? AND state='ACTIVE' AND basis=? AND expires_at>?",(rid,basis,at)).fetchone()[0]
- return {"basis_revision":basis,"active_batches":n,"items":items}
+ c.create_function("deep_parser_identity",1,deep.parser_id,deterministic=True)
+ available=c.execute("SELECT count(*) "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND d.parser=deep_parser_identity(a.path) AND NOT coalesce(("+deep.REVIEWED+"),0) AND NOT EXISTS(SELECT 1 FROM deep_review_claim q JOIN deep_review_batch b ON b.id=q.batch_id WHERE q.unit_id=u.id AND q.finished=0 AND b.root_id=? AND b.state='ACTIVE' AND b.basis=? AND b.expires_at>?)",(rid,rid,basis,at)).fetchone()[0]
+ return {"basis_revision":basis,"active_batches":n,"available_units":available,"items":items,"resume_requires_private_token":True}
 def resume(s,rid,batch_id,lease_token,release=False):
  c=s.conn;c.execute("BEGIN IMMEDIATE")
  try:

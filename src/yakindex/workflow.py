@@ -67,14 +67,15 @@ def audit(s,rid,limit=4):
         elif t["pending_count"]:
             action={"operation":"catalog_plan","arguments":{"root_id":rid},"required_role":"read"}
         else:action=None
-        from . import deep_review
+        from . import deep_review,review_queue
+        result["review_queue"]=review_queue.status(s,rid)
         deep=deep_review.report(c,rid,limit)
         result["deep_review"]=deep
         if not deep["all_complete"] and deep["files"]:
             if result["state"] in {"INDEXED_SCOPE_REVIEWED","INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"}:result["state"]="SEMANTIC_WORK_PENDING"
             if not action or action["operation"]=="analysis_plan":
                 if deep["units"]>deep["reviewed"]:
-                    action={"operation":"review_units_list","arguments":{"root_id":rid},"required_role":"read","reason":"DEEP_REVIEW_REQUIRED"}
+                    action={"operation":"review_queue_status","arguments":{"root_id":rid},"required_role":"read","reason":"DEEP_REVIEW_REQUIRED"}
                 elif deep["by_file_state"].get("NOT_SCANNED"):
                     action={"operation":"work_prepare","arguments":{"root_id":rid},"required_role":"write","reason":"DEEP_REVIEW_REQUIRED"}
                 else:

@@ -6,7 +6,7 @@ import sys
 from . import recovery, syntax_delta
 from .inventory import language
 
-PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v2"
+PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v3"
 MAX_BYTES = 2_000_000
 SCHEMA = (
     """CREATE TABLE symbol_snapshot(root_id TEXT NOT NULL REFERENCES root(id),sha256 TEXT NOT NULL,parser TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(root_id,sha256,parser))""",
@@ -63,7 +63,7 @@ def snapshot(c,rid,h,size,path,cache=True):
                 sig=hashlib.sha256(encode([type(child).__name__,signature,[ast.dump(d,include_attributes=False) for d in child.decorator_list],[ast.dump(p,include_attributes=False) for p in getattr(child,"type_params",[])]]).encode()).hexdigest()
                 if name in symbols:
                     ambiguous.append(name)
-                symbols[name]={"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child),"parents":list(parents)}
+                symbols[name]={"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child),"body_fingerprint":hashlib.sha256(encode([ast.dump(n,include_attributes=False) for n in child.body]).encode()).hexdigest(),"parents":list(parents)}
                 walk(child,(*parents,child.name))
             else:
                 walk(child,parents)
@@ -110,6 +110,21 @@ def compare(c,rid,old,new,cache=True):
         else:state="CHANGED"
         result["symbols"].append({"name":name,"state":state,"old":x,"new":y,
                                   "signature_changed":bool(x and y and x["signature"]!=y["signature"])})
+    # Name-independent body identity is only a candidate; lexical context can change.
+    removed=[x for x in result["symbols"] if x["state"]=="REMOVED"]
+    added=[x for x in result["symbols"] if x["state"]=="NEW"]
+    def identity(v):
+        return (v.get("kind"),v.get("signature"),v.get("body_fingerprint"))
+    old_groups={};new_groups={}
+    for items,side,groups in ((removed,"old",old_groups),(added,"new",new_groups)):
+        for x in items:
+            k=identity(x[side])
+            if all(k):groups.setdefault(k,[]).append(x["name"])
+    result["rename_candidates"]=[{"old":old_groups[k][0],"new":new_groups[k][0],"state":"REVIEW_REQUIRED","evidence":"UNIQUE_SIGNATURE_AND_BODY"} for k in old_groups.keys() & new_groups.keys() if len(old_groups[k])==len(new_groups[k])==1]
+    result["rename_candidates"].sort(key=lambda x:(x["old"],x["new"]))
+    for x in result["symbols"]:
+        x["change_kind"]="SIGNATURE_CHANGED" if x["state"]=="CHANGED" and x["signature_changed"] else "BODY_OR_CONTEXT_CHANGED" if x["state"]=="CHANGED" else x["state"]
+    result["path_changed"]=bool(old and new and old["path"]!=new["path"])
     if before["state"]=="ABSENT":state="NEW"
     elif after["state"]=="ABSENT":state="REMOVED"
     elif old["path"]!=new["path"]:state="IMPACT_REVIEW_REQUIRED"

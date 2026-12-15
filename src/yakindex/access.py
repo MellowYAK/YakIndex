@@ -205,7 +205,7 @@ class Access:
                     result=graph_resolution.listing(svc,rid,args.get("limit",100),args.get("offset",0),args.get("unresolved",True))
                 elif op=="review_impact_list":
                     from . import review_impact
-                    result=review_impact.listing(svc,rid,args.get("limit",50),args.get("offset",0))
+                    result=review_impact.listing(svc,rid,args.get("limit",50),args.get("offset",0),history=args.get("history",False))
                 elif op in {"review_queue_status","review_queue_claim","review_queue_resume","review_queue_release"}:
                     from . import review_queue as q
                     if op=="review_queue_status":result=q.status(svc,rid)

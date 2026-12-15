@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a28.post4",
+    "status": "candidate",
+    "added": [
+      "Revision impact history, bounded symbol and lexical-call evidence, rename candidates, same-root exact-hash relocation suggestions, workflow queue availability."
+    ],
+    "fixed": [
+      "Prior review compares parser and ancestor context; role-aware workflow suggests queue claims without sharing tokens."
+    ],
+    "changed": [
+      "Schema 28; conservative asset invalidation retained when static evidence is partial."
+    ]
+  },
+  {
     "version": "0.1.0a28.post3",
     "status": "candidate",
     "added": [

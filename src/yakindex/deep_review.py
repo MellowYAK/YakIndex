@@ -253,19 +253,32 @@ def prior_reviews(s,rid,unit_id):
     Context may have changed, so this is a review suggestion, never current proof.
     """
     s.root(rid);c=s.conn
-    unit=c.execute("SELECT u.*,d.asset_id,d.sha256,d.path FROM deep_unit u JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? AND u.id=?",(rid,unit_id)).fetchone()
+    unit=c.execute("SELECT u.*,d.asset_id,d.sha256,d.path,d.parser FROM deep_unit u JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? AND u.id=?",(rid,unit_id)).fetchone()
     if not unit:raise ValueError("Review unit outside scope")
     parent=c.execute("SELECT kind,syntax_kind,name,branch_role,fingerprint FROM deep_unit WHERE id=? AND snapshot_id=?",(unit["parent_id"],unit["snapshot_id"])).fetchone()
-    rows=c.execute("""SELECT d.sha256,d.path,d.parser,u.id,u.start_line,u.end_line,r.id AS review_id,r.classification,r.payload,p.kind AS parent_kind,p.syntax_kind AS parent_syntax_kind,p.name AS parent_name,p.branch_role AS parent_role,p.fingerprint AS parent_fingerprint
+    rows=c.execute("""SELECT d.sha256,d.path,d.parser,d.asset_id,u.snapshot_id,u.parent_id,u.id,u.start_line,u.end_line,r.id AS review_id,r.classification,r.payload,p.kind AS parent_kind,p.syntax_kind AS parent_syntax_kind,p.name AS parent_name,p.branch_role AS parent_role,p.fingerprint AS parent_fingerprint
         FROM deep_snapshot d JOIN deep_unit u ON u.snapshot_id=d.id
         JOIN deep_review_event r ON r.rowid=(SELECT max(e.rowid) FROM deep_review_event e WHERE e.unit_id=u.id)
         LEFT JOIN deep_unit p ON p.id=u.parent_id AND p.snapshot_id=u.snapshot_id
-        WHERE d.root_id=? AND d.asset_id=? AND d.id<>? AND u.fingerprint=? AND u.kind=? AND u.syntax_kind=? AND u.name=? AND u.branch_role=?
-        ORDER BY r.rowid DESC LIMIT 10""",(rid,unit["asset_id"],unit["snapshot_id"],unit["fingerprint"],unit["kind"],unit["syntax_kind"],unit["name"],unit["branch_role"]))
+        WHERE d.root_id=? AND (d.asset_id=? OR d.sha256=?) AND d.id<>? AND u.fingerprint=? AND u.kind=? AND u.syntax_kind=? AND u.name=? AND u.branch_role=?
+        ORDER BY r.rowid DESC LIMIT 10""",(rid,unit["asset_id"],unit["sha256"],unit["snapshot_id"],unit["fingerprint"],unit["kind"],unit["syntax_kind"],unit["name"],unit["branch_role"]))
+    def lineage(snapshot,parent_id):
+        out=[];seen=set()
+        while parent_id:
+            if parent_id in seen or len(out)>=256:return None
+            seen.add(parent_id)
+            n=c.execute("SELECT kind,syntax_kind,name,branch_role,fingerprint,parent_id FROM deep_unit WHERE snapshot_id=? AND id=?",(snapshot,parent_id)).fetchone()
+            if n is None:return None
+            out.append(tuple(n)[:-1]);parent_id=n["parent_id"]
+        return out
+    current_lineage=lineage(unit["snapshot_id"],unit["parent_id"])
     items=[]
     for r in rows:
         same=bool(parent and tuple(parent)==tuple(r[k] for k in ("parent_kind","parent_syntax_kind","parent_name","parent_role","parent_fingerprint"))) or (parent is None and r["parent_kind"] is None)
-        items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same else "PARENT_CONTEXT_CHANGED"})
+        ancestors=lineage(r["snapshot_id"],r["parent_id"])
+        parser_match=r["parser"]==unit["parser"]
+        hierarchy_match=current_lineage is not None and ancestors==current_lineage
+        items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same and hierarchy_match and parser_match else "PARENT_CONTEXT_CHANGED","parser_match":parser_match,"ancestor_match":hierarchy_match,"same_asset":r["asset_id"]==unit["asset_id"],"same_path":r["path"]==unit["path"],"exact_source_hash":r["sha256"]==unit["sha256"],"identity_proven":False})
     return {"unit_id":unit_id,"items":items,"multiple_candidates":len(items)>1,"runtime_verification":"NOT_INFERRED"}
 def validate_locale(value):
     if not isinstance(value,dict) or set(value)-{"title","description","tags","aliases"}:raise ValueError("INVALID_LOCALIZED_METADATA")
