@@ -209,14 +209,14 @@ class Access:
                 elif op in {"review_queue_status","review_queue_claim","review_queue_resume","review_queue_release"}:
                     from . import review_queue as q
                     if op=="review_queue_status":result=q.status(svc,rid)
-                    elif op=="review_queue_claim":result=q.claim(svc,rid,args.get("actor","authorized-reviewer"),args.get("limit",20),args.get("lease_seconds",600),args.get("kind"),args.get("asset_id"),args.get("max_source_lines",3000))
+                    elif op=="review_queue_claim":result=q.claim(svc,rid,args.get("actor","authorized-reviewer"),args.get("limit",20),args.get("lease_seconds",600),args.get("kind"),args.get("asset_id"),args.get("max_source_lines",3000),args.get("claim_token"))
                     else:result=q.resume(svc,rid,args["batch_id"],args["lease_token"],op=="review_queue_release")
                 elif op=="review_unit_prior":
                     from . import deep_review
                     result=deep_review.prior_reviews(svc,rid,args["unit_id"])
                 elif op in {"review_units_list","review_units_submit","analysis_plan"}:
                     from . import deep_review as deep
-                    if op=="review_units_list":result=deep.listing(svc,rid,args.get("asset_id"),args.get("pending",True),args.get("limit",50),args.get("offset",0),args.get("kind"),args.get("query"))
+                    if op=="review_units_list":result=deep.listing(svc,rid,args.get("asset_id"),args.get("pending",True),args.get("limit",50),args.get("offset",0),args.get("kind"),args.get("query"),args.get("locale"))
                     elif op=="review_units_submit":result=deep.submit(svc,rid,args["expected_revision"],args["items"],args.get("actor","authorized-reviewer"),args.get("batch_id"),args.get("lease_token"))
                     else:
                         result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))

@@ -161,9 +161,9 @@ def build(access):
         """Inspect scoped original graph endpoints and evidence-based resolution or remaining reasons."""
         return access.call("graph_resolution_list",root_id,limit=limit,offset=offset,unresolved=unresolved)
     @register()
-    def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0,kind:str|None=None,query:str|None=None)->dict:
+    def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0,kind:str|None=None,query:str|None=None,locale:str|None=None)->dict:
         """List current hash-bound function, branch and syntax review units."""
-        return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset,kind=kind,query=query)
+        return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset,kind=kind,query=query,locale=locale)
     @register()
     def yakindex_review_unit_prior(root_id:str,unit_id:str)->dict:
         """Prior fingerprint-matched reviews; must review the current source before reusing."""
@@ -178,9 +178,9 @@ def build(access):
         """Inspect recent review batches and active count without revealing lease tokens."""
         return access.call("review_queue_status",root_id)
     @register()
-    def yakindex_review_queue_claim(root_id:str,actor:str="authorized-reviewer",limit:int=20,lease_seconds:int=600,kind:str|None=None,asset_id:str|None=None,max_source_lines:int=3000)->dict:
+    def yakindex_review_queue_claim(root_id:str,actor:str="authorized-reviewer",limit:int=20,lease_seconds:int=600,kind:str|None=None,asset_id:str|None=None,max_source_lines:int=3000,claim_token:str|None=None)->dict:
         """Atomically reserve distinct pending units; retain returned token privately for resume or submission."""
-        return access.call("review_queue_claim",root_id,actor=actor,limit=limit,lease_seconds=lease_seconds,kind=kind,asset_id=asset_id,max_source_lines=max_source_lines)
+        return access.call("review_queue_claim",root_id,actor=actor,limit=limit,lease_seconds=lease_seconds,kind=kind,asset_id=asset_id,max_source_lines=max_source_lines,claim_token=claim_token)
     @register()
     def yakindex_review_queue_resume(root_id:str,batch_id:str,lease_token:str)->dict:
         """Resume remaining units and renew the existing unexpired lease."""

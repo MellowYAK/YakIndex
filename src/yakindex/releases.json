@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.0a28.post5",
+    "status": "candidate",
+    "added": [
+      "Secret-bound idempotent review claim requests and client recovery after lost response.",
+      "Locale-aware decoded Unicode review search."
+    ],
+    "fixed": [
+      "Dependency fingerprint includes current source-derived record fingerprint.",
+      "Review editor releases busy state after context change."
+    ],
+    "changed": [
+      "Additive schema 29; no raw claim secret stored by server."
+    ]
+  },
+  {
     "version": "0.1.0a28.post4",
     "status": "candidate",
     "added": [

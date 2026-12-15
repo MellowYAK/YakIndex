@@ -1,5 +1,5 @@
 """Durable, root-scoped deep review leases with atomic submission fencing."""
-import secrets,hashlib
+import secrets,hashlib,re
 from datetime import datetime,timezone,timedelta
 from . import deep_review as deep
 from .semantics import revision
@@ -11,6 +11,9 @@ SCHEMA=(
  "CREATE TABLE deep_review_claim(unit_id TEXT PRIMARY KEY REFERENCES deep_unit(id),batch_id TEXT NOT NULL REFERENCES deep_review_batch(id),finished INTEGER NOT NULL DEFAULT 0)",
  "CREATE INDEX deep_review_claim_batch ON deep_review_claim(batch_id,finished)",
  "CREATE INDEX deep_unit_fingerprint ON deep_unit(snapshot_id,fingerprint,kind,syntax_kind,name,branch_role)",
+)
+REQUEST_SCHEMA=(
+ "CREATE TABLE deep_review_claim_request(root_id TEXT NOT NULL REFERENCES root(id),token_hash TEXT NOT NULL,options_hash TEXT NOT NULL,batch_id TEXT REFERENCES deep_review_batch(id),basis INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(root_id,token_hash))",
 )
 def clock():return datetime.now(timezone.utc).isoformat()
 def expiry(seconds):return (datetime.now(timezone.utc)+timedelta(seconds=seconds)).isoformat()
@@ -24,13 +27,32 @@ def active(c,rid,batch_id,token,basis):
  r=c.execute("SELECT * FROM deep_review_batch WHERE root_id=? AND id=?",(rid,batch_id)).fetchone()
  if not r or not secrets.compare_digest(r["token_hash"],token_hash(token)) or r["state"]!="ACTIVE" or r["basis"]!=basis or r["expires_at"]<=clock():raise ValueError("STALE_REVIEW_LEASE")
  return r
-def claim(s,rid,actor,limit=20,lease_seconds=600,kind=None,asset_id=None,max_source_lines=3000):
+def remaining(c,rid,batch_id):
+ rows=c.execute("SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification,CASE WHEN "+deep.CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" JOIN deep_review_claim q ON q.unit_id=u.id WHERE q.batch_id=? AND q.finished=0 AND a.root_id=? AND a.status='present' ORDER BY a.path,u.ordinal",(batch_id,rid)).fetchall()
+ return [{**dict(r),"review":deep.json.loads(r["review"]) if r["review"] else None} for r in rows]
+
+def claim(s,rid,actor,limit=20,lease_seconds=600,kind=None,asset_id=None,max_source_lines=3000,claim_token=None):
  if not isinstance(actor,str) or not actor.strip() or len(actor)>160 or type(limit) is not int or not 1<=limit<=50 or type(lease_seconds) is not int or not 30<=lease_seconds<=86400 or type(max_source_lines) is not int or not 1<=max_source_lines<=100000:raise ValueError("INVALID_REVIEW_QUEUE_OPTIONS")
  if kind is not None and kind not in {"MODULE","CLASS","FUNCTION","DECISION","BRANCH","IMPORT","CALL","STATEMENT","SYNTAX","MANUAL_RANGE"}:raise ValueError("INVALID_REVIEW_KIND")
+ # A caller-generated secret is both the retry key and lease credential.
+ # Store only its digest; a public batch/request ID alone cannot recover a lease.
+ if claim_token is not None and (not isinstance(claim_token,str) or not re.fullmatch(r"[0-9a-f]{64}",claim_token)):raise ValueError("INVALID_REVIEW_LEASE")
+ th=token_hash(claim_token) if claim_token is not None else None
+ options_hash=hashlib.sha256(deep.json.dumps([actor.strip(),limit,lease_seconds,kind,asset_id,max_source_lines],ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
  s.root(rid);c=s.conn;c.create_function("deep_parser_identity",1,deep.parser_id,deterministic=True)
  c.execute("BEGIN IMMEDIATE")
  try:
   basis=revision(s,rid);at=clock();clean(c,rid,basis,at)
+  request=c.execute("SELECT * FROM deep_review_claim_request WHERE root_id=? AND token_hash=?",(rid,th)).fetchone() if th else None
+  if request:
+   if not secrets.compare_digest(request["options_hash"],options_hash):raise ValueError("REVIEW_CLAIM_OPTIONS_CONFLICT")
+   bid=request["batch_id"]
+   b=c.execute("SELECT * FROM deep_review_batch WHERE root_id=? AND id=?",(rid,bid)).fetchone() if bid else None
+   if b and b["state"]=="ACTIVE" and b["basis"]==basis and b["expires_at"]>at:
+    if not secrets.compare_digest(b["token_hash"],th):raise ValueError("INVALID_REVIEW_LEASE")
+    items=remaining(c,rid,bid);lines=sum(u["end_line"]-u["start_line"]+1 for u in items)
+    c.commit();return {"batch_id":bid,"lease_token":claim_token,"basis_revision":basis,"expires_at":b["expires_at"],"items":items,"source_lines":lines,"budget_exceeded":lines>max_source_lines,"state":"ACTIVE","replayed":True}
+   c.commit();return {"batch_id":None,"previous_batch_id":bid,"basis_revision":basis,"items":[],"state":b["state"] if b else "NO_AVAILABLE_UNITS","replayed":True}
   sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification,CASE WHEN "+deep.CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND d.parser=deep_parser_identity(a.path) AND NOT coalesce(("+deep.REVIEWED+"),0) AND NOT EXISTS(SELECT 1 FROM deep_review_claim q JOIN deep_review_batch b ON b.id=q.batch_id WHERE q.unit_id=u.id AND q.finished=0 AND b.state='ACTIVE')"
   args=[rid]
   if asset_id is not None:
@@ -44,10 +66,13 @@ def claim(s,rid,actor,limit=20,lease_seconds=600,kind=None,asset_id=None,max_sou
    if items and lines+n>max_source_lines:continue
    # A single large range remains claimable rather than being starved forever.
    v=dict(row);v["review"]=deep.json.loads(v["review"]) if v["review"] else None;items.append(v);lines+=n
-  if not items:c.commit();return {"basis_revision":basis,"batch_id":None,"items":[],"state":"NO_AVAILABLE_UNITS"}
-  bid=uid();token=secrets.token_hex(32);until=expiry(lease_seconds)
+  if not items:
+   if th:c.execute("INSERT INTO deep_review_claim_request VALUES(?,?,?,?,?,?)",(rid,th,options_hash,None,basis,now()))
+   c.commit();return {"basis_revision":basis,"batch_id":None,"items":[],"state":"NO_AVAILABLE_UNITS"}
+  bid=uid();token=claim_token or secrets.token_hex(32);until=expiry(lease_seconds)
   c.execute("INSERT INTO deep_review_batch VALUES(?,?,?,?,?,?,?,?,?)",(bid,rid,basis,token_hash(token),actor.strip(),now(),until,"ACTIVE",lease_seconds))
   for u in items:c.execute("INSERT INTO deep_review_claim VALUES(?,?,0) ON CONFLICT(unit_id) DO UPDATE SET batch_id=excluded.batch_id,finished=0",(u["id"],bid))
+  if th:c.execute("INSERT INTO deep_review_claim_request VALUES(?,?,?,?,?,?)",(rid,th,options_hash,bid,basis,now()))
   c.commit();return {"batch_id":bid,"lease_token":token,"basis_revision":basis,"expires_at":until,"items":items,"source_lines":lines,"budget_exceeded":lines>max_source_lines,"state":"ACTIVE"}
  except BaseException:c.rollback();raise
 def status(s,rid):
@@ -73,8 +98,7 @@ def resume(s,rid,batch_id,lease_token,release=False):
   else:
    until=expiry(b["lease_seconds"])
    c.execute("UPDATE deep_review_batch SET expires_at=? WHERE id=?",(until,batch_id))
-   rows=c.execute("SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification,CASE WHEN "+deep.CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" JOIN deep_review_claim q ON q.unit_id=u.id WHERE q.batch_id=? AND q.finished=0 AND a.root_id=? AND a.status='present' ORDER BY a.path,u.ordinal",(batch_id,rid)).fetchall()
-   items=[{**dict(r),"review":deep.json.loads(r["review"]) if r["review"] else None} for r in rows]
+   items=remaining(c,rid,batch_id)
    result={"batch_id":batch_id,"basis_revision":basis,"expires_at":until,"state":"ACTIVE","items":items}
   c.commit();return result
  except BaseException:c.rollback();raise

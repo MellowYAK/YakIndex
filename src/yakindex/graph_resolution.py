@@ -18,7 +18,8 @@ def location(e):
 def inventory(c,rid):
     return [dict(r) for r in c.execute("SELECT id,ecosystem,scope,name FROM project_record WHERE root_id=? AND kind='dependency' AND state='CURRENT' ORDER BY ecosystem,scope,name,id",(rid,))]
 def manifest_fingerprint(c,rid):
-    return hashlib.sha256(json.dumps(inventory(c,rid),sort_keys=True).encode()).hexdigest()
+    records=[dict(r) for r in c.execute("SELECT id,ecosystem,scope,name,fingerprint FROM project_record WHERE root_id=? AND kind='dependency' AND state='CURRENT' ORDER BY ecosystem,scope,name,id",(rid,))]
+    return hashlib.sha256(json.dumps(records,sort_keys=True).encode()).hexdigest()
 
 def resolve(c,rid,snapshot,included,nodes,edges):
     node_by_id={n["id"]:n for n in nodes};by_path=defaultdict(list);by_label=defaultdict(list)

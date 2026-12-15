@@ -1,3 +1,10 @@
+## 0.1.0a28.post5 - Recoverable review claims and localized search
+
+- Recover a lost claim response using the original client-generated private 64-character hexadecimal claim token and identical options; no duplicate batch or public-token recovery.
+- Search code names, decoded localized review fields and current confirmed asset annotation values.
+- Dependency basis includes inventory fingerprints, including changes to dependency observations.
+- Additive schema 29.
+
 ## 0.1.0a28.post4 - Symbol evidence and review continuity
 
 - Persist revision impact history and expose bounded changed symbol ranges, lexical call sites and rename candidates.

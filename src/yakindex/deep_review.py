@@ -226,7 +226,7 @@ def report(c,rid,limit=8):
     kinds={r["kind"]:r["n"] for r in c.execute("SELECT u.kind,count(*) AS n "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND d.parser=deep_parser_identity(a.path) GROUP BY u.kind",(rid,))}
     context_stale=c.execute("SELECT count(*) "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND d.parser=deep_parser_identity(a.path) AND "+CONTEXT_STALE,(rid,)).fetchone()[0]
     return {"context_stale_reviews":context_stale,"files":len(files),"units":sum(v["units"] for v in files.values()),"reviewed":sum(v["reviewed"] for v in files.values()),"by_kind":kinds,"by_file_state":dict(states),"all_complete":bool(files) and states["COMPLETE"]==len(files),"gaps":[{k:v.get(k) for k in ("id","path","sha256","state","reason","units","reviewed")} for v in sorted(files.values(),key=lambda v:v["path"]) if v["state"]!="COMPLETE"][:limit],"runtime_verification":"NOT_INFERRED","scope":"STATIC_SYNTAX_AND_AUTHORIZED_SEMANTIC_REVIEW"}
-def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=None):
+def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=None,locale=None):
     s.root(rid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset));args=[rid];c=s.conn
     sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,d.state AS parser_state,d.reason,r.classification,r.id AS review_id,r.payload AS review,CASE WHEN "+CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale,CASE WHEN "+REVIEWED+" THEN 1 ELSE 0 END AS reviewed "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'"
     if asset_id is not None:
@@ -238,10 +238,13 @@ def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=N
     if kind:
         if kind not in {"MODULE","CLASS","FUNCTION","DECISION","BRANCH","IMPORT","CALL","STATEMENT","SYNTAX","MANUAL_RANGE"}:raise ValueError("INVALID_REVIEW_KIND")
         sql+=" AND u.kind=?";args.append(kind)
+    if locale is not None and locale not in LANGS:raise ValueError("INVALID_METADATA_LOCALE")
     if query:
         if not isinstance(query,str) or len(query)>200:raise ValueError("INVALID_REVIEW_QUERY")
-        sql+=" AND (instr(deep_normal(a.path),deep_normal(?))>0 OR instr(deep_normal(u.name),deep_normal(?))>0 OR instr(deep_normal(u.syntax_kind),deep_normal(?))>0 OR instr(deep_normal(coalesce(r.payload,'')),deep_normal(?))>0)"
-        args.extend([query]*4)
+        # JSON text values are decoded by SQLite, including escaped Unicode.
+        # Source identifiers remain searchable regardless of review language.
+        sql+=" AND (instr(deep_normal(a.path),deep_normal(?))>0 OR instr(deep_normal(u.name),deep_normal(?))>0 OR instr(deep_normal(u.syntax_kind),deep_normal(?))>0 OR EXISTS(SELECT 1 FROM json_tree(r.payload,?) j WHERE j.type='text' AND instr(deep_normal(j.atom),deep_normal(?))>0) OR EXISTS(SELECT 1 FROM asset_annotation x WHERE x.root_id=a.root_id AND x.asset_id=a.id AND x.sha256=a.sha256 AND x.state='CONFIRMED' AND (instr(deep_normal(x.summary),deep_normal(?))>0 OR EXISTS(SELECT 1 FROM json_each(x.tags) j WHERE instr(deep_normal(j.value),deep_normal(?))>0) OR EXISTS(SELECT 1 FROM json_each(x.aliases) j WHERE instr(deep_normal(j.value),deep_normal(?))>0))))"
+        args.extend([query,query,query,"$.localized."+locale if locale else "$.localized",query,query,query,query])
     if pending:sql+=" AND NOT coalesce(("+REVIEWED+"),0)"
     items=[]
     for r in c.execute(sql+" ORDER BY a.path,u.ordinal LIMIT ? OFFSET ?",(*args,limit+1,offset)):
