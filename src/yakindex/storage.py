@@ -141,6 +141,8 @@ def connect(db):
             from .universal_workflow import SCHEMA as WORKFLOW_SCHEMA
             from .ledger_evidence import SCHEMA as EVIDENCE_SCHEMA
             for statement in WORKFLOW_SCHEMA+EVIDENCE_SCHEMA:c.execute(statement)
+            c.execute("CREATE TABLE checkpoint_context(checkpoint_id TEXT PRIMARY KEY REFERENCES source_checkpoint(id),root_id TEXT NOT NULL REFERENCES root(id),basis INTEGER NOT NULL,capability_id TEXT REFERENCES capability(id),feature_id TEXT REFERENCES future_feature(id))")
+            c.execute("CREATE TABLE work_session_feature(session_id TEXT NOT NULL REFERENCES work_session(id),feature_id TEXT NOT NULL REFERENCES future_feature(id),PRIMARY KEY(session_id,feature_id))")
             c.execute("PRAGMA user_version=21")
             version=21
         if version!=21:

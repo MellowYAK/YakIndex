@@ -152,21 +152,30 @@ def capture_version(s,rid,vid,label,links):
         if not a or a["status"]!="present" or a["sha256"]!=link["sha256"]:raise ValueError("Stale version checkpoint basis")
         rows[a["path"]]=a["sha256"]
     return checkpoint(s,rid,label,rows,vid,"CAPABILITY")
-def create(s,rid,label,asset_ids=None):
+def create(s,rid,label,asset_ids=None,feature_id=None,capability_id=None):
     c=s.conn;c.execute("BEGIN IMMEDIATE")
     try:
+        if feature_id and not c.execute("SELECT 1 FROM future_feature WHERE root_id=? AND id=?",(rid,feature_id)).fetchone():raise ValueError("Feature outside scope")
+        if capability_id and not c.execute("SELECT 1 FROM capability WHERE root_id=? AND id=?",(rid,capability_id)).fetchone():raise ValueError("Capability outside scope")
+        if capability_id and asset_ids is None:
+            asset_ids=[x[0] for x in c.execute("SELECT l.asset_id FROM capability_asset l JOIN capability k ON k.id=l.capability_id WHERE k.root_id=? AND k.id=?",(rid,capability_id))]
         rows={a["id"]:a for a in s.assets(rid) if a["status"]=="present" and a["sha256"] and a["kind"] not in {"aggregate","link"}}
         ids=list(rows) if asset_ids is None else list(dict.fromkeys(asset_ids))
         if any(i not in rows for i in ids):raise ValueError("Asset unavailable or outside scope")
         result=checkpoint(s,rid,label,{rows[i]["path"]:rows[i]["sha256"] for i in ids},kind="PROJECT" if asset_ids is None else "FILES")
-        c.commit();return result
+        revision=c.execute("SELECT coalesce(max(revision),0) FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
+        c.execute("INSERT INTO checkpoint_context VALUES(?,?,?,?,?)",(result["checkpoint_id"],rid,revision,capability_id,feature_id))
+        c.commit();return {**result,"basis_revision":revision,"capability_id":capability_id,"feature_id":feature_id}
     except BaseException:c.rollback();raise
 def list_checkpoints(s,rid,limit=100):
     return [dict(x) for x in s.conn.execute("SELECT c.*, EXISTS(SELECT 1 FROM checkpoint_pin p WHERE p.checkpoint_id=c.id) AS pinned, (SELECT count(*) FROM checkpoint_file f WHERE f.checkpoint_id=c.id) AS files, (SELECT r.checkpoint_id FROM source_revision r JOIN capability_version v ON v.id=c.version_id WHERE r.root_id=c.root_id AND r.revision=v.basis ORDER BY r.rowid DESC LIMIT 1) AS project_revision_checkpoint FROM source_checkpoint c WHERE root_id=? ORDER BY rowid DESC LIMIT ?",(rid,min(200,max(1,int(limit)))))]
 def entries(s,rid,cid):
     cp=s.conn.execute("SELECT * FROM source_checkpoint WHERE id=? AND root_id=?",(cid,rid)).fetchone()
     if not cp:raise ValueError("Checkpoint outside scope")
-    return dict(cp),[dict(x) for x in s.conn.execute("SELECT path,sha256,mode FROM checkpoint_file WHERE checkpoint_id=? ORDER BY path",(cid,))]
+    data=dict(cp)
+    ctx=s.conn.execute("SELECT basis,capability_id,feature_id FROM checkpoint_context WHERE checkpoint_id=? AND root_id=?",(cid,rid)).fetchone()
+    data["context"]=dict(ctx) if ctx else None
+    return data,[dict(x) for x in s.conn.execute("SELECT path,sha256,mode FROM checkpoint_file WHERE checkpoint_id=? ORDER BY path",(cid,))]
 def compare(s,rid,cid,paths=None):
     from .restore_impact import related_capabilities,preview
     cp,files=entries(s,rid,cid);base=root(s,rid)
@@ -234,3 +243,33 @@ def restore(s,rid,cid,paths,confirmation):
     with c:c.execute("UPDATE restore_event SET state=?,updated_at=?,detail=? WHERE id=?",(state,now(),detail,event))
     return {"state":state,"restore_id":event,"safety_checkpoint_id":safety["checkpoint_id"],"detail":detail,"files":[f["path"] for f in changes],"index_refresh_required":True,"runtime_reverification_required":True}
 def events(s,rid):return [dict(r) for r in s.conn.execute("SELECT * FROM restore_event WHERE root_id=? ORDER BY rowid DESC LIMIT 100",(rid,))]
+
+
+def inspect_restore(s,rid,restore_id):
+    """Observe interrupted journal without replaying any write."""
+    rec=s.conn.execute("SELECT * FROM restore_event WHERE root_id=? AND id=?",(rid,restore_id)).fetchone()
+    if not rec:raise ValueError("Restore outside scope")
+    plan=json.loads(rec["plan"]);base=root(s,rid);rows=[]
+    for f in plan["files"]:
+        try:h,mode,_=inspect_file(base,f["path"])
+        except (OSError,ValueError):
+            rows.append({"path":f["path"],"state":"UNKNOWN"});continue
+        old=(f["current_sha256"],f["current_mode"]);new=(f["target_sha256"],f["target_mode"])
+        state="MATCHING_BOTH" if (h,mode)==old==new else "ORIGINAL" if (h,mode)==old else "TARGET" if (h,mode)==new else "DIVERGED"
+        rows.append({"path":f["path"],"state":state,"sha256":h,"mode":mode})
+    states={x["state"] for x in rows}
+    outcome="ORIGINAL" if states<={"ORIGINAL","MATCHING_BOTH"} else "TARGET" if states<={"TARGET","MATCHING_BOTH"} else "PARTIAL_RECOVERY_REQUIRED"
+    data={"restore_id":restore_id,"journal_state":rec["state"],"observed_outcome":outcome,"files":rows}
+    data["confirmation"]="RECONCILE "+digest(json.dumps(data,sort_keys=True).encode())
+    return data
+
+def reconcile_restore(s,rid,restore_id,confirmation):
+    c=s.conn;c.execute("BEGIN IMMEDIATE")
+    try:
+        data=inspect_restore(s,rid,restore_id)
+        if data["confirmation"]!=confirmation:raise ValueError("Restore journal changed")
+        if data["journal_state"] not in {"PENDING","PARTIAL_RECOVERY_REQUIRED"} or data["observed_outcome"] not in {"ORIGINAL","TARGET"}:raise ValueError("Unresolved restore journal")
+        state="ROLLED_BACK" if data["observed_outcome"]=="ORIGINAL" else "RESTORED"
+        c.execute("UPDATE restore_event SET state=?,updated_at=?,detail=? WHERE root_id=? AND id=?",(state,now(),"OWNER_CONFIRMED_OBSERVED_FILES",rid,restore_id))
+        c.commit();return {**data,"state":state,"index_refresh_required":True,"runtime_reverification_required":True}
+    except BaseException:c.rollback();raise

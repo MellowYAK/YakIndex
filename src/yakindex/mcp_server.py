@@ -155,9 +155,9 @@ def build(access):
     @register()
     def yakindex_capability_get(root_id:str,capability_id:str)->dict:return access.call("capability_get",root_id,capability_id=capability_id)
     @register()
-    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None,defer:bool=False,job_id:str|None=None,workflow_id:str|None=None)->dict:
+    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None,defer:bool=False,job_id:str|None=None,workflow_id:str|None=None,feature_id:str|None=None)->dict:
         """Run local incremental scan, dependency extraction and graph, then return only compact semantic gaps. Write role required."""
-        return access.call("work_prepare",root_id,limit=limit,request_key=request_key,defer=defer,job_id=job_id,workflow_id=workflow_id)
+        return access.call("work_prepare",root_id,limit=limit,request_key=request_key,defer=defer,job_id=job_id,workflow_id=workflow_id,feature_id=feature_id)
     @register()
     def yakindex_work_audit(root_id:str,limit:int=4,workflow_id:str|None=None)->dict:
         """Read compact current-index coverage, pending reviews and technical uncertainty without rescanning or model calls."""
@@ -185,7 +185,9 @@ def build(access):
     @register()
     def yakindex_checkpoints_list(root_id:str,limit:int=100)->dict:return access.call("checkpoints_list",root_id,limit=limit)
     @register()
-    def yakindex_checkpoint_create(root_id:str,label:str,asset_ids:list[str]|None=None)->dict:return access.call("checkpoint_create",root_id,label=label,asset_ids=asset_ids)
+    def yakindex_checkpoint_create(root_id:str,label:str,asset_ids:list[str]|None=None,feature_id:str|None=None,capability_id:str|None=None)->dict:return access.call("checkpoint_create",root_id,label=label,asset_ids=asset_ids,feature_id=feature_id,capability_id=capability_id)
+    @register()
+    def yakindex_restore_inspect(root_id:str,restore_id:str)->dict:return access.call("restore_inspect",root_id,restore_id=restore_id)
     @register()
     def yakindex_checkpoint_pin(root_id:str,checkpoint_id:str,pinned:bool)->dict:return access.call("checkpoint_pin",root_id,checkpoint_id=checkpoint_id,pinned=pinned)
     @register()
