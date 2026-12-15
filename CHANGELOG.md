@@ -1,3 +1,10 @@
+## 0.1.0a33 - Contextual navigation and localization
+
+- Add a dedicated Brain screen and linked source/capability/feature navigation with back history.
+- Remember selected project locally; guard stale project and connection responses, handle authentication expiry and reconnect.
+- Localize file kinds/statuses and display missing overview metrics as unknown.
+- Schema 29 retained. No acceptance or runtime behavior inferred from compilation.
+
 ## 0.1.0a32 - Incremental agent continuity
 
 - Add summary-only and changed-section handoff using root-, role-, locale- and mode-bound fingerprints.

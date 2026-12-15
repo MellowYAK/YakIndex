@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a33",
+    "status": "candidate",
+    "added": [
+      "Dedicated Project Brain screen, contextual navigation from features and dependencies to source and capability details, navigation history and remembered project selection."
+    ],
+    "fixed": [
+      "Prevent stale project and disconnected session responses from replacing current UI state; localized file status and unknown metrics."
+    ],
+    "changed": [
+      "Explicit reconnect and disconnect behavior; schema 29 retained."
+    ]
+  },
+  {
     "version": "0.1.0a32",
     "status": "candidate",
     "added": [
