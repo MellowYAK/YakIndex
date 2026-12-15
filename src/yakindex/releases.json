@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.1.0a29",
+    "status": "candidate",
+    "added": [
+      "PEP 440 assessment of declared, locked and locally observed Python versions using packaging 26.4.",
+      "Bounded static graph-to-dependency usage evidence with source anchors, deep units and existing capability/feature links.",
+      "Pipenv manifests and lockfiles, requirements.in, Composer and Maven manifests."
+    ],
+    "fixed": [
+      "Normalized Python exact constraints distinguish compatible public/local versions and trailing zeros; unsupported or conditional contexts remain explicit.",
+      "Manifest summary avoids localization of undisplayed records and skips graph-reference expansion in workflow audit."
+    ],
+    "changed": [
+      "Inventory parser v3; schema 29 retained. Registry paths, installed metadata and static references are not runtime verification."
+    ]
+  },
+  {
     "version": "0.1.0a28.post6",
     "status": "candidate",
     "added": [

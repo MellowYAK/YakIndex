@@ -1,3 +1,11 @@
+## 0.1.0a29 - Dependency and runtime evidence preview
+
+- Assess Python recorded versions against PEP 440 specifiers and compare locked and observed versions without executing project packages.
+- Add bounded graph-to-dependency references with source hashes, deep-unit ranges and existing capability/feature links.
+- Parse Pipenv, requirements.in, Composer and Maven manifests; preserve unknown and conditional contexts.
+- Show separate declared, locked, installed, active, compatibility and verification states in the shared manifest.
+- Schema 29 retained. Static usage and metadata comparisons do not establish runtime compatibility or complete dependency coverage.
+
 ## 0.1.0a28.post6 - Cross-source impact and dependency evidence
 
 - Resolve narrow unshadowed direct Python from-import function references; retain binding-only and unknown results in other cases.
