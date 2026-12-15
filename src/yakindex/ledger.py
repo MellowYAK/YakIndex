@@ -11,7 +11,7 @@ CREATE TABLE defect(id TEXT PRIMARY KEY,capability_id TEXT NOT NULL REFERENCES c
 CREATE TABLE repair(id TEXT PRIMARY KEY,defect_id TEXT NOT NULL REFERENCES defect(id),fix_version_id TEXT NOT NULL REFERENCES capability_version(id),evidence_id TEXT NOT NULL REFERENCES evidence(id),created_at TEXT NOT NULL);
 PRAGMA user_version=5;
 """
-AXES={"implementation":"IN_DEVELOPMENT","verification":"NOT_RUN","activation":"NOT_ACTIVE","deployment":"NOT_BUILT","acceptance":"NOT_ACCEPTED"}
+AXES={"implementation":"IN_DEVELOPMENT","verification":"NOT_RUN","activation":"NOT_ACTIVE","deployment":"NOT_BUILT","acceptance":"NOT_ACCEPTED","source_review":"NOT_REVIEWED"}
 def js(obj):return json.dumps(obj,ensure_ascii=True,sort_keys=True,separators=(",",":"))
 def _version(s,rid,vid):
     row=s.conn.execute("SELECT v.* FROM capability_version v JOIN capability c ON c.id=v.capability_id WHERE v.id=? AND c.root_id=?",(vid,rid)).fetchone()
@@ -36,27 +36,38 @@ def version_record(s,rid,cid,label,changes,limitations,expected_revision,actor="
             asset=c.execute("SELECT * FROM asset WHERE id=? AND root_id=?",(link["asset_id"],rid)).fetchone()
             if not asset or asset["status"]!="present" or asset["sha256"]!=link["sha256"]:raise ValueError("STALE source basis")
         prev=c.execute("SELECT id FROM capability_version WHERE capability_id=? ORDER BY rowid DESC LIMIT 1",(cid,)).fetchone()
-        gen=c.execute("SELECT commit_id FROM generation WHERE root_id=? AND revision=?",(rid,expected_revision)).fetchone()
-        vid=uid();basis=[{"asset_id":l["asset_id"],"sha256":l["sha256"]} for l in links]
+        gen=c.execute("SELECT commit_id,branch FROM generation WHERE root_id=? AND revision=?",(rid,expected_revision)).fetchone()
+        vid=uid();basis=[{"asset_id":l["asset_id"],"sha256":l["sha256"],"path":c.execute("SELECT path FROM asset WHERE root_id=? AND id=?",(rid,l["asset_id"])).fetchone()[0],"branch":gen["branch"] if gen else None} for l in links]
         c.execute("INSERT INTO capability_version VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(vid,cid,label,prev["id"] if prev else None,expected_revision,gen["commit_id"] if gen else None,js(basis),cap["behavior"],cap["expected"],changes,limitations,now(),actor))
         from .recovery import capture_version
         checkpoint=capture_version(s,rid,vid,label,links)
         _event(c,vid,"implementation","IMPLEMENTED","Source-bound version recorded",actor)
+        _event(c,vid,"source_review","SOURCE_REVIEWED","Confirmed mapping on captured source basis",actor)
         c.commit();return {**_version(s,rid,vid),"states":_state(c,vid),"checkpoint":checkpoint}
     except BaseException:c.rollback();raise
-def current(s,rid,vid):
-    v=_version(s,rid,vid)
+def source_status(c,rid,v):
+    """Compare immutable source identity. Never rewrite historical evidence."""
+    gaps=[]
     for item in json.loads(v["source_basis"]):
-        a=s.conn.execute("SELECT status,sha256 FROM asset WHERE root_id=? AND id=?",(rid,item["asset_id"])).fetchone()
-        if not a or a["status"]!="present" or a["sha256"]!=item["sha256"]:return False
-    return True
+        a=c.execute("SELECT status,sha256,path FROM asset WHERE root_id=? AND id=?",(rid,item["asset_id"])).fetchone()
+        path=item.get("path")
+        if path is None:
+            old=c.execute("SELECT path FROM asset_history WHERE asset_id=? AND revision<=? ORDER BY revision DESC LIMIT 1",(item["asset_id"],v["basis"])).fetchone()
+            path=old["path"] if old else None
+        reason=None
+        if not a or a["status"]!="present":reason="SOURCE_NOT_PRESENT"
+        elif a["sha256"]!=item["sha256"]:reason="SOURCE_HASH_CHANGED"
+        elif path is None:reason="HISTORICAL_PATH_UNKNOWN"
+        elif a["path"]!=path:reason="SOURCE_PATH_CHANGED"
+        if reason:gaps.append({"asset_id":item["asset_id"],"reason":reason,"historical_path":path})
+    return {"state":"REVIEW_REQUIRED" if gaps else "CURRENT","gaps":gaps}
+
+def current(s,rid,vid):
+    return source_status(s.conn,rid,_version(s,rid,vid))["state"]=="CURRENT"
 def invalidate(c,rid):
     rows=c.execute("SELECT v.* FROM capability_version v JOIN capability cap ON cap.id=v.capability_id WHERE cap.root_id=? AND v.rowid=(SELECT max(w.rowid) FROM capability_version w WHERE w.capability_id=v.capability_id)",(rid,)).fetchall()
     for v in rows:
-        changed=False
-        for item in json.loads(v["source_basis"]):
-            a=c.execute("SELECT status,sha256 FROM asset WHERE id=?",(item["asset_id"],)).fetchone()
-            if not a or a["status"]!="present" or a["sha256"]!=item["sha256"]:changed=True;break
+        changed=source_status(c,rid,v)["state"]!="CURRENT"
         if changed and _state(c,v["id"])["verification"]!="STALE":_event(c,v["id"],"verification","STALE","Linked source changed","index")
 def external_evidence(s,rid,vid,check_name,expected,actual,actor):
     _version(s,rid,vid)
@@ -104,7 +115,7 @@ def history(s,rid,cid):
     semantics.capability(s,rid,cid)
     out=[]
     for row in s.conn.execute("SELECT * FROM capability_version WHERE capability_id=? ORDER BY rowid",(cid,)):
-        v=dict(row);vid=v["id"];v["states"]=_state(s.conn,vid)
+        v=dict(row);vid=v["id"];v["states"]=_state(s.conn,vid);v["source_status"]=source_status(s.conn,rid,v)
         v["checkpoint"]=next((dict(x) for x in s.conn.execute("SELECT id AS checkpoint_id,kind,created_at FROM source_checkpoint WHERE version_id=?",(vid,))),None)
         v["events"]=[dict(e) for e in s.conn.execute("SELECT * FROM version_event WHERE version_id=? ORDER BY rowid",(vid,))]
         v["evidence"]=[dict(e) for e in s.conn.execute("SELECT * FROM evidence WHERE version_id=? ORDER BY rowid",(vid,))];out.append(v)
