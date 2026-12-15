@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a29.post1",
+    "status": "candidate",
+    "added": [
+      "Bounded stable SemVer constraints for npm and Cargo, SDK/runtime declarations and environment template names.",
+      "Scoped/paged installation manifests with target OS assertion comparison and historical root-bound release evidence."
+    ],
+    "fixed": [
+      "Separate multiple installation/lock locations; Go module requirements are not lock observations; unavailable prerequisites are not silently discarded."
+    ],
+    "changed": [
+      "Inventory parser v4; schema 29 retained; unsupported constraints remain unknown."
+    ]
+  },
+  {
     "version": "0.1.0a29",
     "status": "candidate",
     "added": [

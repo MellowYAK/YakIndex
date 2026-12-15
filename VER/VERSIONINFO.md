@@ -1,3 +1,11 @@
+## 0.1.0a29.post1 - Runtime declaration and dependency context
+
+- Assess a bounded subset of stable npm and Cargo SemVer ranges without running project packages.
+- Parse tool-version, .NET SDK, Rust toolchain and environment-template names; never store environment values.
+- Preserve multiple installation/lock contexts and unavailable dependency targets; Go minimum requirements are not lockfiles.
+- Support scope, OS assertion comparison and pagination in the shared installation manifest; link historical trusted release evidence without claiming current activation.
+- Schema 29 retained; no runtime compatibility inferred.
+
 ## 0.1.0a29 - Dependency and runtime evidence preview
 
 - Assess Python recorded versions against PEP 440 specifiers and compare locked and observed versions without executing project packages.

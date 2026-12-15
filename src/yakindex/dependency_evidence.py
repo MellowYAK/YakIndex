@@ -1,6 +1,6 @@
 """Conservative evidence assessment; package metadata is not runtime verification."""
 from collections import defaultdict
-import json
+import json,re
 from packaging.specifiers import SpecifierSet, InvalidSpecifier
 from packaging.version import Version, InvalidVersion
 
@@ -27,6 +27,81 @@ def exact_conflict(required):
     except (InvalidVersion,InvalidSpecifier,ValueError):
         return False
 
+# Deliberately bounded stable SemVer ranges. Unsupported prerelease, build,
+# aliases, git and workspace specs are unknown, never a negative result.
+def stable_version(value):
+    m=re.fullmatch(r"v?(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})",value)
+    if not m:return None
+    return tuple(int(x) for x in m.groups())
+
+def stable_range(spec,eco):
+    def partial(text):
+        if text in {"*","x","X"}:return (0,0,0),0
+        pieces=text.removeprefix("v").split(".")
+        if len(pieces)>3:return None
+        values=[];wild=False
+        for part in pieces:
+            if part in {"x","X","*"}:wild=True;continue
+            if wild or not re.fullmatch(r"0|[1-9][0-9]{0,8}",part):return None
+            values.append(int(part))
+        return tuple(values+[0]*(3-len(values))),len(values)
+    def upper(v,n):
+        return tuple(v[i]+1 if i==n-1 else v[i] if i<n-1 else 0 for i in range(3))
+    def item(op,v,n):
+        if op in {">",">=","<","<=","="}:
+            if n!=3:return None
+            return [(op,v)]
+        if n==0:return [] if not op else None
+        if op=="^" or (eco=="cargo" and not op and n==3):
+            i=next((i for i,x in enumerate(v) if x),n-1)
+            return [(">=",v),("<",upper(v,i+1))]
+        if op=="~":
+            return [(">=",v),("<",upper(v,min(n,2)))]
+        if not op:
+            if n==3:return [("=",v)]
+            if eco=="cargo":return None
+            return [(">=",v),("<",upper(v,n))]
+        return None
+    if eco=="cargo" and "||" in spec:return None
+    branches=[]
+    for branch in spec.split("||"):
+        branch=branch.strip()
+        if not branch:return None
+        if eco=="npm" and (m:=re.fullmatch(r"(\S+)\s+-\s+(\S+)",branch)):
+            a,b=partial(m[1]),partial(m[2])
+            if not a or not b or not a[1] or not b[1]:return None
+            branches.append([(">=",a[0]),("<=",b[0])] if b[1]==3 else [(">=",a[0]),("<",upper(*b))]);continue
+        if eco=="npm" and "," in branch:return None
+        branch=re.sub(r"(>=|<=|>|<|=|\^|~)\s+",r"\1",branch)
+        parts=branch.replace(","," ").split()
+        if eco=="cargo" and (branch.count(",")!=len(parts)-1 or any(not x.strip() for x in branch.split(","))):return None
+        checks=[]
+        for part in parts:
+            m=re.fullmatch(r"(>=|<=|>|<|=|\^|~)?(.+)",part)
+            parsed=partial(m[2]) if m else None
+            if parsed is None:return None
+            # Cargo bare partials use caret, while wildcard ranges are npm-only
+            # here rather than guessing the semantics of a mixed expression.
+            op=m[1] or ""
+            if eco=="cargo" and not op and parsed[1]<3 and not any(x in part for x in "*xX"):op="^"
+            if eco=="cargo" and any(x in part for x in "*xX"):return None
+            comparisons=item(op,*parsed)
+            if comparisons is None:return None
+            checks.extend(comparisons)
+        branches.append(checks)
+    return branches
+
+def semver_constraints(required,versions,conditional,eco):
+    if not required:return "NOT_RECORDED"
+    if not versions:return "NOT_OBSERVED"
+    if conditional or len(versions)!=1:return "MULTIPLE_VERSION_CONTEXTS"
+    v=stable_version(versions[0])
+    ranges=[stable_range(s,eco) for s in required]
+    if v is None or any(r is None for r in ranges):return "UNSUPPORTED_CONSTRAINTS"
+    def check(op,b):
+        return {">":v>b,">=":v>=b,"<":v<b,"<=":v<=b,"=":v==b}[op]
+    return "MATCHES_DECLARED_CONSTRAINTS" if all(any(all(check(op,b) for op,b in branch) for branch in r) for r in ranges) else "OUTSIDE_DECLARED_CONSTRAINTS"
+
 def assessments(eco,required,locked,installed,conditional):
     result={"installed_constraints":"NOT_RECORDED" if not required else "NOT_OBSERVED" if not installed else "UNSUPPORTED_CONSTRAINTS",
             "locked_constraints":"NOT_RECORDED" if not required else "NOT_OBSERVED" if not locked else "UNSUPPORTED_CONSTRAINTS",
@@ -42,10 +117,51 @@ def assessments(eco,required,locked,installed,conditional):
                 result["lock_comparison"]="NORMALIZED_MATCH" if Version(locked[0])==Version(installed[0]) else "LOCK_VERSION_DIFFERS"
             except InvalidVersion:
                 result["lock_comparison"]="UNSUPPORTED_CONSTRAINTS"
+    elif eco in {"npm","cargo"}:
+        result["method"]="STABLE_SEMVER_SUBSET"
+        result["installed_constraints"]=semver_constraints(required,installed,conditional,eco)
+        result["locked_constraints"]=semver_constraints(required,locked,conditional,eco)
+        if not conditional and len(locked)==len(installed)==1:
+            a,b=stable_version(locked[0]),stable_version(installed[0])
+            if a is not None and b is not None:result["lock_comparison"]="NORMALIZED_MATCH" if a==b else "LOCK_VERSION_DIFFERS"
     elif conditional or len(installed)>1 or len(locked)>1:
         for k in ("installed_constraints","locked_constraints"):
             if result[k]=="UNSUPPORTED_CONSTRAINTS":result[k]="MULTIPLE_VERSION_CONTEXTS"
     return result
+
+def recorded_release_evidence(c,rid):
+    """Historical, root-bound trusted release observations; not a live process check."""
+    from .ledger import source_status
+    raw=c.execute("""SELECT p.evidence_id,p.kind,p.observed_at,p.commit_id,p.metadata,v.*
+        FROM evidence_provenance p JOIN evidence e ON e.id=p.evidence_id
+        JOIN capability_version v ON v.id=e.version_id
+        JOIN capability k ON k.id=v.capability_id AND k.root_id=p.root_id
+        WHERE p.root_id=? AND e.trust='LOCAL_OBSERVATION' AND e.result='OBSERVED'
+        AND p.kind IN ('BUILD','DEPLOYMENT','ACTIVATION') ORDER BY p.rowid DESC LIMIT 1001""",(rid,)).fetchall()
+    by_cap=defaultdict(list);by_version=defaultdict(list);latest={}
+    for row in raw[:1000]:
+        d=dict(row);m=json.loads(d["metadata"])
+        if d["commit_id"]!=m.get("source_commit") or not isinstance(m.get("version"),str):continue
+        record={"evidence_id":d["evidence_id"],"kind":d["kind"],"observed_at":d["observed_at"],
+            "version":m["version"],"source_commit":d["commit_id"],"capability_id":d["capability_id"],
+            "version_id":d["id"],"source_state":source_status(c,rid,d)["state"],
+            "trust":"LOCAL_OBSERVATION","current_activation_confirmed":False}
+        latest.setdefault(d["kind"],record)
+        if len(by_cap[d["capability_id"]])<20:by_cap[d["capability_id"]].append(record)
+        if len(by_version[m["version"]])<20:by_version[m["version"]].append(record)
+    return {"by_cap":by_cap,"by_version":by_version,"latest":latest,"truncated":len(raw)>1000}
+
+def record_release_links(record,observed):
+    # Capability links are explicit user assertions; the linked evidence itself
+    # remains local observation. Never imply that a dependency was active.
+    links={}
+    for cid in record["annotation"].get("capability_ids",[]):
+        for r in observed["by_cap"].get(cid,[]):links[r["evidence_id"]]=r
+    if record["kind"]=="version" and record["ecosystem"]=="product":
+        for r in observed["by_version"].get(record["name"],[]):links[r["evidence_id"]]=r
+    items=sorted(links.values(),key=lambda r:r["observed_at"],reverse=True)
+    return {"items":items[:20],"truncated":observed["truncated"] or len(items)>20,
+        "state":"LAST_RECORDED_OBSERVATION" if items else "NOT_OBSERVED","current_activation_confirmed":False}
 
 def usage(c,rid,selected_ids):
     """Read explicit graph-to-manifest references only from the current source basis."""

@@ -101,7 +101,7 @@ def build(access):
     @register()
     def yakindex_inventory_history(root_id:str,record_id:str,limit:int=50)->dict:return access.call("inventory_history",root_id,record_id=record_id,limit=limit)
     @register()
-    def yakindex_installation_manifest(root_id:str,limit:int=500)->dict:return access.call("installation_manifest",root_id,limit=limit)
+    def yakindex_installation_manifest(root_id:str,limit:int=500,scope:str|None=None,target_os:str|None=None,offset:int=0)->dict:return access.call("installation_manifest",root_id,limit=limit,scope=scope,target_os=target_os,offset=offset)
     @register()
     def yakindex_inventory_put(root_id:str,record:dict,expected_fingerprint:str|None=None)->dict:return access.call("inventory_put",root_id,record=record,expected_fingerprint=expected_fingerprint)
     @register()

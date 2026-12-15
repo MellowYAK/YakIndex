@@ -17,7 +17,7 @@ from collections import defaultdict,Counter
 from .workspace import now
 from .graph import _checked_bytes
 
-PARSER = 3
+PARSER = 4
 MAX_INPUT = 8 * 1024 * 1024
 MAX_FACTS = 20000
 SCHEMA = (
@@ -72,7 +72,7 @@ def fact(kind,eco,scope,name,**fields):
     return {"id":ident(kind,eco,scope,name),"kind":kind,"ecosystem":eco,"scope":scope,"name":normalized(name,eco),**fields}
 def known(path):
     p=PurePosixPath(path);n=p.name.lower()
-    return (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","pipfile","pipfile.lock","composer.json","composer.lock","pom.xml","go.mod","go.sum","packages.lock.json","directory.packages.props","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
+    return (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","pipfile","pipfile.lock","composer.json","composer.lock","pom.xml","go.mod","go.sum","packages.lock.json","directory.packages.props","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc",".tool-versions","global.json","rust-toolchain.toml",".env.example",".env.sample",".env.template","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
             (n.startswith("requirements") and n.endswith((".txt",".in"))) or (p.parent.name=="requirements" and n.endswith((".txt",".in"))) or n.endswith((".csproj",".fsproj",".vbproj")))
 
 def parse(path,raw):
@@ -159,14 +159,14 @@ def parse(path,raw):
         elif n=="package.json":
             d=json.loads(text);release(d.get("version"),"source_declared")
             for group,cls in [("dependencies","required"),("devDependencies","development"),("optionalDependencies","optional"),("peerDependencies","runtime")]:
-                for k,v in d.get(group,{}).items():dep("npm",k,v,cls)
+                for k,v in d.get(group,{}).items():dep("npm",k,v,cls,conditional=group in {"optionalDependencies","peerDependencies"})
             if d.get("engines",{}).get("node"):add("runtime","npm","node",required_version=version(d["engines"]["node"]),dependency_class="runtime")
         elif n in {"package-lock.json","npm-shrinkwrap.json"}:
             d=json.loads(text)
             for loc,x in d.get("packages",{}).items():
                 if not loc or not isinstance(x,dict) or "node_modules/" not in loc:continue
                 name=x.get("name") or loc.rsplit("node_modules/",1)[-1]
-                dep("npm",name,category="development" if x.get("dev") else "optional" if x.get("optional") else "transitive",locked=x.get("version"),dependencies=list(x.get("dependencies",{})))
+                dep("npm",name,category="development" if x.get("dev") else "optional" if x.get("optional") else "transitive",locked=x.get("version"),dependencies=list(x.get("dependencies",{})),location=loc if re.fullmatch(r"[A-Za-z0-9_@./+-]{1,500}",loc) and ".." not in loc.split("/") else None)
             if not d.get("packages"):
                 stack=[("",d.get("dependencies",{}),0)]
                 while stack:
@@ -226,9 +226,31 @@ def parse(path,raw):
             for profiles in children(doc,"profiles"):
                 for profile in children(profiles,"profile"):maven_deps(profile,conditional=True)
             release(value(doc,"version"),"source_declared")
+        elif n in {".env.example",".env.sample",".env.template"}:
+            # Only identifier names are retained. Never read the actual .env.
+            for line in text.splitlines():
+                m=re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,127})\s*=",line)
+                if m:add("configuration","generic",m[1],dependency_class="unknown",observation="template_name_only")
+        elif n==".tool-versions":
+            for line in text.splitlines():
+                parts=line.split("#",1)[0].split()
+                if len(parts)!=2:continue
+                name,v=parts;eco={"python":"python","nodejs":"npm","node":"npm","golang":"go","go":"go","rust":"cargo","dotnet":"dotnet","java":"maven"}.get(name)
+                if eco and version(v):add("runtime",eco,{"nodejs":"node","golang":"go"}.get(name,name),required_version=v,dependency_class="runtime")
+                else:gaps.append("tool_version_requires_review")
+        elif n=="global.json":
+            sdk=json.loads(text).get("sdk",{})
+            if sdk.get("version"):
+                add("sdk","dotnet","dotnet-sdk",required_version=version(sdk["version"]),dependency_class="build",conditional=bool(sdk.get("rollForward") or sdk.get("allowPrerelease")))
+        elif n=="rust-toolchain.toml":
+            tool=tomllib.loads(text).get("toolchain",{})
+            if tool.get("channel"):add("runtime","cargo","rust",required_version=version(tool["channel"]),dependency_class="build")
+            for component in tool.get("components",[]):add("build_tool","cargo",component,dependency_class="build")
         elif n in {".python-version",".node-version",".nvmrc"}:
             eco="python" if n==".python-version" else "npm"
-            add("runtime",eco,"python" if eco=="python" else "node",required_version=version(text.strip()),dependency_class="runtime")
+            v=version(text.strip())
+            if eco=="python" and v and re.fullmatch(r"\d+\.\d+(?:\.\d+)?",v):v="=="+v+(".*" if v.count(".")==1 else "")
+            add("runtime",eco,"python" if eco=="python" else "node",required_version=v,dependency_class="runtime")
         elif n=="go.mod":
             block=False
             for line in text.splitlines():
@@ -238,7 +260,7 @@ def parse(path,raw):
                 elif clean==")":block=False
                 elif block or clean.startswith("require "):
                     parts=clean.removeprefix("require ").split()
-                    if len(parts)>=2:dep("go",parts[0],category="transitive" if "// indirect" in clean else "required",locked=parts[1])
+                    if len(parts)>=2:dep("go",parts[0],req=parts[1],category="transitive" if "// indirect" in clean else "required",conditional=True)
                 elif clean.startswith("replace "):gaps.append("go_replace_requires_review")
         elif n in {"cargo.toml","cargo.lock"}:
             d=tomllib.loads(text)
@@ -426,11 +448,13 @@ def refresh(s,rid,root,assets,revision):
     stats["record_changes"]=merge(s,rid,revision)
     return stats
 
-def rows(s,rid,kind="",query="",limit=100,offset=0,include_removed=False,include_localized=True):
+def rows(s,rid,kind="",query="",limit=100,offset=0,include_removed=False,include_localized=True,scope=None):
     limit=min(20000,max(1,int(limit)));offset=max(0,int(offset));query=str(query).casefold()[:200]
     kinds=set(kind.split(",")) if kind else set()
     result=[]
-    for r in s.conn.execute("SELECT * FROM project_record WHERE root_id=? ORDER BY kind,ecosystem,scope,name",(rid,)):
+    sql="SELECT * FROM project_record WHERE root_id=?";args=[rid]
+    if scope is not None:sql+=" AND scope=?";args.append(scope)
+    for r in s.conn.execute(sql+" ORDER BY kind,ecosystem,scope,name",args):
         if (kinds and r["kind"] not in kinds) or (not include_removed and r["state"]!="CURRENT"):continue
         p=json.loads(r["payload"])
         from .localized_metadata import present
@@ -493,12 +517,16 @@ def put(s,rid,record,expected_fingerprint=None):
         return {**json.loads(r["payload"]),"fingerprint":r["fingerprint"],"state":r["state"]}
     except BaseException:c.rollback();raise
 
-def manifest(s,rid,limit=500,include_usage=True):
-    limit=min(20000,max(1,int(limit)))
+def manifest(s,rid,limit=500,include_usage=True,scope=None,target_os=None,offset=0):
+    limit=min(20000,max(1,int(limit)));offset=max(0,int(offset))
+    if scope is not None and (not isinstance(scope,str) or not scope or len(scope)>500 or PurePosixPath(scope).is_absolute() or ".." in PurePosixPath(scope).parts or chr(92) in scope):raise ValueError("INVALID_INVENTORY_SCOPE")
+    if target_os not in {None,"windows","linux","macos"}:raise ValueError("INVALID_INVENTORY_OS")
     from . import dependency_evidence
     from .localized_metadata import present
-    c=s.conn;data=rows(s,rid,limit=20000,include_localized=False);items=data["items"];by_id={r["id"]:r for r in items}
-    usage=dependency_evidence.usage(c,rid,{r["id"] for r in items[:limit] if r["kind"]=="dependency"}) if include_usage else {"state":"NOT_REQUESTED","items":{},"truncated":False}
+    c=s.conn;data=rows(s,rid,limit=20000,include_localized=False,scope=scope);items=data["items"];by_id={r["id"]:r for r in items}
+    page_ids={r["id"] for r in items[offset:offset+limit]}
+    observed=dependency_evidence.recorded_release_evidence(c,rid) if include_usage else None
+    usage=dependency_evidence.usage(c,rid,{r["id"] for r in items[offset:offset+limit] if r["kind"]=="dependency"}) if include_usage else {"state":"NOT_REQUESTED","items":{},"truncated":False}
     summary=Counter()
     lookup={(r["ecosystem"],r["scope"],r["name"]):r["id"] for r in items if r["kind"] in {"dependency","service","runtime"}}
     gaps=[];edges={};entries=[]
@@ -507,7 +535,9 @@ def manifest(s,rid,limit=500,include_usage=True):
         required=sorted({x["required_version"] for x in obs if x.get("required_version")})
         locked=sorted({x["locked_version"] for x in obs if x.get("locked_version")})
         installed=sorted({x["installed_version"] for x in obs if x.get("installed_version")})
-        conditional=any(x.get("conditional") for x in obs)
+        installed_locations={x.get("location") for x in obs if x.get("installed_version") and x.get("location")}
+        lock_locations={x.get("location") for x in obs if x.get("locked_version") and x.get("location")}
+        conditional=any(x.get("conditional") for x in obs) or len(installed_locations)>1 or len(lock_locations)>1
         assessed=dependency_evidence.assessments(r["ecosystem"],required,locked,installed,conditional)
         lock_state=assessed["lock_comparison"]
         npm_exact={v for v in required if r["ecosystem"]=="npm" and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?",v)}
@@ -540,18 +570,27 @@ def manifest(s,rid,limit=500,include_usage=True):
                 target=lookup.get((r["ecosystem"],r["scope"],name))
                 if target and target!=r["id"]:deps.add(target)
                 elif not target:gaps.append({"record_id":r["id"],"kind":"unresolved_dependency","name":name})
-        edges[r["id"]]=deps & by_id.keys()
+        missing=deps-by_id.keys()
+        if missing:gaps.append({"record_id":r["id"],"kind":"dependency_target_unavailable","record_ids":sorted(missing)})
+        edges[r["id"]]=set(deps)
         cls=sorted({x.get("dependency_class") for x in obs if x.get("dependency_class")} | ({a["dependency_class"]} if a.get("dependency_class") else set()))
         if r["kind"] not in {"version","configuration"} and state in {"NOT_OBSERVED","VERSION_MISMATCH","CONFLICTING_EXACT_REQUIREMENTS","LOCK_VERSION_DIFFERS","INSTALLED_UNCHECKED","MULTIPLE_VERSION_CONTEXTS","CONSTRAINTS_MISMATCH"}:gaps.append({"record_id":r["id"],"kind":state.lower()})
         official=("https://pypi.org/project/"+r["name"]+"/" if r["ecosystem"]=="python" and r["kind"]=="dependency" else "https://www.npmjs.com/package/"+r["name"] if r["ecosystem"]=="npm" and r["kind"]=="dependency" else None)
         observed_active=sorted({x["active_version"] for x in obs if x.get("active_version")})
-        if len(entries)>=limit:continue
+        if r["id"] not in page_ids:continue
+        os_claim=a.get("os")
+        # Only recognize simple explicit annotation tokens; do not discard a
+        # requirement merely because the OS is unknown or an assertion differs.
+        aliases={"windows":"windows","win":"windows","linux":"linux","macos":"macos","darwin":"macos","osx":"macos"}
+        os_tokens=[aliases.get(t) for t in re.split(r"[,/; ]+",str(os_claim or "").casefold().strip()) if t]
+        os_state="NOT_REQUESTED" if target_os is None else "UNKNOWN" if not os_tokens or None in os_tokens else "ASSERTED_MATCH" if target_os in os_tokens else "ASSERTED_OTHER_OS"
+        release_links=dependency_evidence.record_release_links(r,observed) if observed is not None else {"state":"NOT_REQUESTED","items":[],"current_activation_confirmed":False}
         r["localized"]=present(s,rid,"inventory",r["id"])
         anchors=[]
         for o in r["observations"]:
             asset=c.execute("SELECT id,sha256,status FROM asset WHERE root_id=? AND path=?",(rid,o["path"])).fetchone()
             anchors.append({"path":o["path"],"sha256":o["sha256"],"asset_id":asset["id"] if asset else None,"freshness":"CURRENT" if asset and asset["status"]=="present" and asset["sha256"]==o["sha256"] else "UNCONFIRMED"})
-        entries.append({**r,"version_assessment":assessed,"usage_evidence":usage["items"].get(r["id"],{"references":[],"reference_count":0,"truncated":False}),"evidence_states":evidence_states,"source_anchors":anchors,"active_versions":observed_active,"compatibility":"UNKNOWN","runtime_verification":"NOT_OBSERVED","external_claims":{k:a[k] for k in ("installed_version","active_version","compatible_version","verification_note") if k in a},"metadata":{k:a.get(k) for k in ("role","description","tags","license","os","installation_path","install_instructions","update_instructions","remove_instructions","restore_instructions","capability_ids","asset_ids","symbol_ids")},"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"url_evidence":"USER_ASSERTION" if a.get("official_url") else "REGISTRY_PATH_UNVERIFIED" if official else "NOT_RECORDED","depends_on_ids":sorted(deps)})
+        entries.append({**r,"target_os_state":os_state,"release_evidence":release_links,"version_assessment":assessed,"usage_evidence":usage["items"].get(r["id"],{"references":[],"reference_count":0,"truncated":False}),"evidence_states":evidence_states,"source_anchors":anchors,"active_versions":observed_active,"compatibility":"UNKNOWN","runtime_verification":"NOT_OBSERVED","external_claims":{k:a[k] for k in ("installed_version","active_version","compatible_version","verification_note") if k in a},"metadata":{k:a.get(k) for k in ("role","description","tags","license","os","installation_path","install_instructions","update_instructions","remove_instructions","restore_instructions","capability_ids","asset_ids","symbol_ids")},"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"url_evidence":"USER_ASSERTION" if a.get("official_url") else "REGISTRY_PATH_UNVERIFIED" if official else "NOT_RECORDED","depends_on_ids":sorted(deps)})
     order=[];pending={k:set(v) for k,v in edges.items()}
     while pending:
         ready=sorted(k for k,v in pending.items() if not v)
@@ -561,10 +600,14 @@ def manifest(s,rid,limit=500,include_usage=True):
         for v in pending.values():v.difference_update(ready)
     if pending:gaps.append({"kind":"dependency_cycle_or_blocked","record_ids":sorted(pending)})
     for r in c.execute("SELECT path,gaps FROM project_input WHERE root_id=?",(rid,)):
-        for gap in json.loads(r["gaps"]):gaps.append({"kind":gap,"path":r["path"]})
+        if scope is None or scope_of(r["path"])==scope:
+            for gap in json.loads(r["gaps"]):gaps.append({"kind":gap,"path":r["path"]})
     if data["total"]>len(items):gaps.append({"kind":"manifest_record_limit","total":data["total"]})
     g=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
     return {"schema":"yakindex.installation-manifest/1","root_id":rid,"basis":dict(g) if g else None,
-            "records":entries,"record_count":data["total"],"truncated":data["total"]>len(entries),"evidence_summary":dict(summary),"usage_state":{k:v for k,v in usage.items() if k!="items"},"install_order":order,"gaps":gaps[:2000],"gap_count":len(gaps),
+            "records":entries,"record_count":data["total"],"truncated":data["total"]>len(entries),
+            "scope":scope,"target_os":target_os,"offset":offset,"next_cursor":offset+len(entries) if entries and offset+len(entries)<len(items) else None,
+            "available_scopes":[r[0] for r in c.execute("SELECT DISTINCT scope FROM project_record WHERE root_id=? AND state='CURRENT' ORDER BY scope LIMIT 1000",(rid,))],
+            "release_observations":observed["latest"] if observed else {},"release_observations_truncated":observed["truncated"] if observed else False,"evidence_summary":dict(summary),"usage_state":{k:v for k,v in usage.items() if k!="items"},"install_order":order,"gaps":gaps[:2000],"gap_count":len(gaps),
             "complete":False,"status":"OBSERVED_REQUIREMENTS_NOT_AN_INSTALLATION",
-            "limitations":["Current indexed source basis only; historical release manifests are not synthesized.","PEP 440 constraint comparisons use recorded metadata only; other range formats, external installations, active/published versions and undocumented infrastructure need explicit evidence.","Installation commands are metadata only; never executed by this inventory."]}
+            "limitations":["Current indexed source basis only; historical release manifests are not synthesized.","PEP 440 and bounded stable SemVer constraint comparisons use recorded metadata only; unsupported ranges, external installations, active/published versions and undocumented infrastructure need explicit evidence.","Installation commands are metadata only; never executed by this inventory."]}

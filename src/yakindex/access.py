@@ -148,7 +148,7 @@ class Access:
                     if op=="inventory_list":result=inv.rows(svc,rid,args.get("kind",""),args.get("query",""),args.get("limit",100),args.get("offset",0),args.get("include_removed",False))
                     elif op=="inventory_history":result=inv.history(svc,rid,args["record_id"],args.get("limit",50))
                     elif op=="inventory_put":result=inv.put(svc,rid,args["record"],args.get("expected_fingerprint"))
-                    else:result=inv.manifest(svc,rid,args.get("limit",500))
+                    else:result=inv.manifest(svc,rid,args.get("limit",500),scope=args.get("scope"),target_os=args.get("target_os"),offset=args.get("offset",0))
                 elif op=="files_list":
                     offset=max(0,int(args.get("offset",0)));limit=min(200,max(1,int(args.get("limit",50))))
                     query=str(args.get("query") or "").casefold()
