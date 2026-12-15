@@ -61,7 +61,7 @@ static class Program {
  [STAThread] static int Main(string[] args){
   try{
    string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-   for(int i=0;i<args.Length;i++){if(args[i]=="--db")Db=Path.GetFullPath(args[++i]);else if(args[i]=="--port")Port=args[++i];else if(args[i]=="--desktop")desktop=args[++i];}
+   for(int i=0;i<args.Length;i++){if(args[i]=="--db")Db=Path.GetFullPath(args[++i]);else if(args[i]=="--port")Port=args[++i];else if(args[i]=="--desktop")desktop=args[++i];else if(args[i]=="--python")Py=Path.GetFullPath(args[++i]);}
    Db=Path.GetFullPath(Db);
    if(args.Contains("--shortcut")||args.Contains("--remove-shortcut")){Shortcut(args.Contains("--remove-shortcut"),desktop);return 0;}
    string key=Key(),mutexName=@"Local\YakIndex.Tray."+key,eventName=@"Local\YakIndex.Tray.Close."+key;

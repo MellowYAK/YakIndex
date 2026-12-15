@@ -12,7 +12,7 @@ export type ScreenProps={t:T;rid:string;status:Data;run:<A>(f:()=>Promise<A>)=>P
 const tabs=["projects","workCenter","files","graph","dependencies","applications","infrastructure","configuration","functionality","versions","manifest","analysis","settings","about"] as const;
 function App(){
  const [lang,setLang]=useState<Lang>((localStorage.getItem("yakindex-lang") as Lang)||"en");
- const t:T=k=>(dictionaries[lang]||dictionaries.en)[k];
+ const t:T=k=>(dictionaries[lang]||dictionaries.en)[k]||dictionaries.en[k]||dictionaries.en.unknown;
  const [tab,setTab]=useState<(typeof tabs)[number]>("projects"),[roots,setRoots]=useState<Data[]>([]),[rid,setRid]=useState(""),[status,setStatus]=useState<Data>(null),[busy,setBusy]=useState(0),[error,setError]=useState(""),[connected,setConnected]=useState(hasToken()),[input,setInput]=useState("");
  const [monitor,setMonitor]=useState<Data>(null),[watchStatus,setWatchStatus]=useState<Data>(null),[monitorFailed,setMonitorFailed]=useState(false),[action,setAction]=useState<Data>(null);
  const initiating=useRef<HTMLButtonElement|null>(null),actionSeq=useRef(0);

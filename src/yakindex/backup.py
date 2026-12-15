@@ -48,7 +48,7 @@ def export(s):
             if len(h)!=64 or any(x not in "0123456789abcdef" for x in h):raise ValueError("BACKUP_EVIDENCE_HASH")
             if add_file(s.db.parent/"evidence"/(h+".bin"),"evidence/"+h+".bin")!=h:raise ValueError("BACKUP_EVIDENCE_HASH")
         # These are owner-local snapshots, never returned as MCP payloads.
-        for suffix in (".mcp-config.json",".ports.json"):
+        for suffix in (".mcp-config.json",".ports.json",".ui-preferences.json"):
             source=s.db.with_name(s.db.name+suffix)
             if source.exists():add_file(source,"index.sqlite3"+suffix)
         oauth=s.db.with_name(s.db.name+".oauth.sqlite3")
@@ -91,7 +91,7 @@ def verify(folder):
             name=item["name"]
             if name in names:raise ValueError("BACKUP_ATTACHMENT_DUPLICATE")
             names.add(name)
-            if not (name in {"index.sqlite3.mcp-config.json","index.sqlite3.ports.json","index.sqlite3.oauth.sqlite3"} or (name.startswith("evidence/") and len(name)==len("evidence/")+64+4 and name.endswith(".bin"))):raise ValueError("BACKUP_ATTACHMENT_INVALID")
+            if not (name in {"index.sqlite3.mcp-config.json","index.sqlite3.ports.json","index.sqlite3.oauth.sqlite3","index.sqlite3.ui-preferences.json"} or (name.startswith("evidence/") and len(name)==len("evidence/")+64+4 and name.endswith(".bin"))):raise ValueError("BACKUP_ATTACHMENT_INVALID")
             if file_hash(checked_file(folder.resolve(strict=True),name))!=item["sha256"]:raise ValueError("BACKUP_ATTACHMENT_HASH")
         if manifest["format"]==2:
             expected={"evidence/"+r[0]+".bin" for r in c.execute("SELECT DISTINCT artifact_sha256 FROM evidence WHERE trust='LOCAL_CHECK' AND artifact_sha256 IS NOT NULL")}
@@ -111,15 +111,17 @@ def materialize(folder,rid,cid,destination):
     finally:c.close()
 
 
-def materialize_knowledge(folder,destination):
+def materialize_knowledge(folder,destination,live_db=None):
     """Copy a verified knowledge backup into a new isolated directory, never activate it."""
     source=Path(folder).resolve(strict=True);verified=verify(source)
     dest=Path(destination)
     if not dest.is_absolute():raise ValueError("RECOVERY_ABSOLUTE_DESTINATION_REQUIRED")
     dest=dest.parent.resolve(strict=True)/dest.name
     if dest.exists() or dest.is_symlink() or dest.is_relative_to(source):raise ValueError("RECOVERY_DESTINATION_EXISTS_OR_INSIDE_BACKUP")
+    if live_db is not None and dest.is_relative_to(Path(live_db).resolve().parent):raise ValueError("RECOVERY_DESTINATION_INSIDE_LIVE_STATE")
     manifest=json.loads((source/"manifest.json").read_text(encoding="utf-8"))
-    with sqlite3.connect((source/"index.sqlite3").as_uri()+"?mode=ro",uri=True) as c:
+    from contextlib import closing
+    with closing(sqlite3.connect((source/"index.sqlite3").as_uri()+"?mode=ro",uri=True)) as c:
         for row in c.execute("SELECT path FROM root"):
             if dest.is_relative_to(Path(row[0]).resolve()):raise ValueError("RECOVERY_DESTINATION_INSIDE_REGISTERED_ROOT")
     staging=dest.parent/(".yakindex-knowledge-"+uid()+".partial");staging.mkdir()
@@ -128,7 +130,7 @@ def materialize_knowledge(folder,destination):
         for name in names:
             target=staging/name;target.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(checked_file(source,name),target)
-        with sqlite3.connect((source/"index.sqlite3").as_uri()+"?mode=ro",uri=True) as c:
+        with closing(sqlite3.connect((source/"index.sqlite3").as_uri()+"?mode=ro",uri=True)) as c:
             c.row_factory=sqlite3.Row
             for row in c.execute("SELECT sha256,storage FROM source_object WHERE storage='external'"):
                 p=recovery.object_path(c,row["sha256"])

@@ -65,3 +65,6 @@ Exact local changes were preserved at GitHub commit 0c1428bf410506579b04a7991d41
 ## a24 cloud candidate
 
 Source changes only; installed a23 remains unchanged. Schema 21 migration is pending local deployment. Runtime verification and customer acceptance are not inferred.
+
+
+2026-12-15: a25 cloud-source delivery on top of a24. Canonical project overview, scoped JSON/Markdown handoff, explicit import preview, shared native/web/OAuth localization and schema22 request measurement. Source work is separate from built, installed, activated and customer accepted. Owner requested no local PC access, build, deployment or optional acceptance/regression execution at this stage. Preserve the a23 installed preview; build and install only after separate authorization.

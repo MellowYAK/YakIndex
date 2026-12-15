@@ -2,6 +2,15 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a25 - candidate
+
+- Unified project overview and persistent Work Center; explicit connection and evidence state.
+- Canonical scoped JSON/Markdown handoff with compact and expanded sections, bounded pages and revision-bound continuation.
+- Document idea preview and explicit import without automatic development.
+- Shared UTF-8 English, Hebrew and Russian web/native/OAuth resources, shared language preference and Hebrew RTL.
+- Measured response/source-read bytes and retained audit metrics; no inferred token savings.
+- Schema 22; cloud source candidate. Local build and deployment deferred by owner.
+
 ## 0.1.0a24 - candidate
 
 - Persistent workflow sessions, scoped continuation and explicit source finalization.

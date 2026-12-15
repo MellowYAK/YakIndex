@@ -52,7 +52,7 @@ class Access:
                 from . import retention,backup
                 if op=="backup_knowledge_materialize":
                     if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
-                    data=backup.materialize_knowledge(args["path"],args["destination"])
+                    data=backup.materialize_knowledge(args["path"],args["destination"],svc.db)
                 elif op=="restore_reconcile":
                     if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                     data=recovery.reconcile_restore(svc,rid,args["restore_id"],args["confirmation"])

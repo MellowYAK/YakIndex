@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.1.0a25",
+    "status": "candidate",
+    "added": [
+      "Unified project overview, workflow continuation, connection status, source and observed release identities.",
+      "Canonical scoped JSON and Markdown handoff with compact/expanded views and continuation tokens.",
+      "Document idea preview and explicit import; response and source-read byte measurements.",
+      "Shared English, Hebrew and Russian localization for web, native Windows tray and OAuth approval."
+    ],
+    "fixed": [
+      "Preserve owner-local presentation preferences in knowledge backup and isolate materialization destinations."
+    ],
+    "changed": [
+      "Additive schema 22; cloud source only. Packaging, activation and customer acceptance remain separate."
+    ]
+  },
+  {
     "version": "0.1.0a24",
     "status": "candidate",
     "added": [
