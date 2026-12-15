@@ -20,3 +20,5 @@ Durable indexing: defer=true submits local technical work, not a completed task.
 ## Development delivery policy
 
 Implement, build, install, deploy and deliver. Optional acceptance, browser acceptance, regression suites and dry runs are manual and performed only when explicitly requested. Customer acceptance is separate from deployment. Mandatory build, security and safe migration requirements remain in place. Never report unrun checks as passed. All UI captions use translation keys.
+
+Use the a24 persistent workflow and evidence provenance described in integration/AGENT_INSTRUCTIONS.md. Finalization is source-scoped; acceptance belongs to the customer.

@@ -155,13 +155,19 @@ def build(access):
     @register()
     def yakindex_capability_get(root_id:str,capability_id:str)->dict:return access.call("capability_get",root_id,capability_id=capability_id)
     @register()
-    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None,defer:bool=False,job_id:str|None=None)->dict:
+    def yakindex_work_prepare(root_id:str,limit:int=4,request_key:str|None=None,defer:bool=False,job_id:str|None=None,workflow_id:str|None=None)->dict:
         """Run local incremental scan, dependency extraction and graph, then return only compact semantic gaps. Write role required."""
-        return access.call("work_prepare",root_id,limit=limit,request_key=request_key,defer=defer,job_id=job_id)
+        return access.call("work_prepare",root_id,limit=limit,request_key=request_key,defer=defer,job_id=job_id,workflow_id=workflow_id)
     @register()
-    def yakindex_work_audit(root_id:str,limit:int=4)->dict:
+    def yakindex_work_audit(root_id:str,limit:int=4,workflow_id:str|None=None)->dict:
         """Read compact current-index coverage, pending reviews and technical uncertainty without rescanning or model calls."""
-        return access.call("work_audit",root_id,limit=limit)
+        return access.call("work_audit",root_id,limit=limit,workflow_id=workflow_id)
+    @register()
+    def yakindex_workflows_list(root_id:str,limit:int=50,offset:int=0)->dict:
+        return access.call("workflows_list",root_id,limit=limit,offset=offset)
+    @register()
+    def yakindex_work_finalize(root_id:str,workflow_id:str,expected_revision:int)->dict:
+        return access.call("work_finalize",root_id,workflow_id=workflow_id,expected_revision=expected_revision)
     @register()
     def yakindex_index_refresh(root_id:str,defer:bool=False,job_id:str|None=None,request_key:str|None=None)->dict:
         """Refresh a granted project. defer=true queues durable local work; poll job_status with the same root or discover jobs with job_list. COMPLETE here means technical scan only. Requires write or review."""
@@ -193,7 +199,9 @@ def build(access):
     @register()
     def yakindex_version_record(root_id:str,capability_id:str,label:str,changes:str,expected_revision:int,limitations:str="")->dict:return access.call("version_record",root_id,capability_id=capability_id,label=label,changes=changes,limitations=limitations,expected_revision=expected_revision)
     @register()
-    def yakindex_evidence_record(root_id:str,version_id:str,check_name:str,expected:str,actual:str,actor:str="external-client")->dict:return access.call("evidence_record",root_id,version_id=version_id,check_name=check_name,expected=expected,actual=actual,actor=actor)
+    def yakindex_evidence_record(root_id:str,version_id:str,check_name:str,expected:str,actual:str,actor:str="external-client",metadata:dict|None=None)->dict:return access.call("evidence_record",root_id,version_id=version_id,check_name=check_name,expected=expected,actual=actual,actor=actor,metadata=metadata)
+    @register()
+    def yakindex_evidence_search(root_id:str,query:str="",version_id:str|None=None,limit:int=50,offset:int=0)->dict:return access.call("evidence_search",root_id,query=query,version_id=version_id,limit=limit,offset=offset)
     @register()
     def yakindex_defect_record(root_id:str,version_id:str,evidence_id:str,symptom:str,root_cause:str|None=None)->dict:return access.call("defect_record",root_id,version_id=version_id,evidence_id=evidence_id,symptom=symptom,root_cause=root_cause)
     @register()

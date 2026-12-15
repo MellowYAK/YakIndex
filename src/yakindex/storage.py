@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==20:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==21:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -137,7 +137,13 @@ def connect(db):
             for statement in PROFILE_SCHEMA:c.execute(statement)
             c.execute("PRAGMA user_version=20")
             version=20
-        if version!=20:
+        if version==20:
+            from .universal_workflow import SCHEMA as WORKFLOW_SCHEMA
+            from .ledger_evidence import SCHEMA as EVIDENCE_SCHEMA
+            for statement in WORKFLOW_SCHEMA+EVIDENCE_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=21")
+            version=21
+        if version!=21:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

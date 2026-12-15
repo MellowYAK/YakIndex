@@ -92,3 +92,7 @@ UI localization rule: every user-facing label, hint, error message and status ca
 ## Development delivery policy
 
 Implement, build, install, deploy and deliver. Optional acceptance, browser acceptance, regression suites and dry runs are manual and performed only when explicitly requested. Customer acceptance is separate from deployment. Mandatory build, security and safe migration requirements remain in place. Never report unrun checks as passed. All UI captions use translation keys.
+
+## Universal workflow v4 (a24)
+
+Use work_prepare with a stable request_key; retain workflow_id and resume with that ID. work_audit is read-only; workflows_list locates saved work. Respect the server's next_action and role, record source versions and link feature requirements before finalization. work_finalize requires review role and current source coverage; it is not runtime verification or customer acceptance. evidence_record metadata is an external claim only; evidence_search locates scoped records. Explicit local customer acceptance is separate. No automatic model or command execution. Never hardcode UI captions.

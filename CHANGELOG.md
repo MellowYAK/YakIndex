@@ -2,6 +2,12 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a24 - candidate
+
+- Persistent workflow sessions, scoped continuation and explicit source finalization.
+- Version source identity and evidence provenance; protect pending work from GC.
+- Cloud source only; no deployment or acceptance claimed.
+
 ## 0.1.0a23 - candidate
 
 - Reviewed functional and catalogue profiles, multilingual metadata, source anchors and provenance.

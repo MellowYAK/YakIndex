@@ -75,6 +75,12 @@ def _protected(s):
             for v in x:visit(v)
     for row in c.execute("SELECT plan FROM restore_event"):
         visit(json.loads(row[0]))
+    for sql in ("SELECT assets FROM analysis_batch","SELECT payload FROM proposal","SELECT payload FROM functional_profile"):
+        for row in c.execute(sql):visit(json.loads(row[0]))
+    for row in c.execute("SELECT sha256 FROM analysis_coverage UNION SELECT sha256 FROM asset_annotation"):
+        if row[0] is not None:
+            if not valid_hash(row[0]):raise ValueError("GC_REFERENCE_INVALID")
+            keep.add(row[0])
     keep.update(_backup_roots(s))
     return keep
 

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a24",
+    "status": "candidate",
+    "added": [
+      "Persistent root-scoped workflow sessions, immutable source path and branch lineage, evidence provenance and scoped search."
+    ],
+    "fixed": [
+      "Retain pending semantic work references during CAS maintenance."
+    ],
+    "changed": [
+      "Additive schema 21; cloud source candidate, deployment pending."
+    ]
+  },
+  {
     "version": "0.1.0a23",
     "status": "candidate",
     "added": [

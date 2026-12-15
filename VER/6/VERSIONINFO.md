@@ -61,3 +61,7 @@ Exact local changes were preserved at GitHub commit 0c1428bf410506579b04a7991d41
 
 - Canonical functional profiles, coverage audit, dependency and graph navigation, recommendation context.
 - Runtime verification remains separate; no automatic approval. Build, activation and customer acceptance recorded independently.
+
+## a24 cloud candidate
+
+Source changes only; installed a23 remains unchanged. Schema 21 migration is pending local deployment. Runtime verification and customer acceptance are not inferred.

@@ -5,10 +5,10 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+READ={"workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
-REVIEW={"analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
-OWNER={"retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
+REVIEW={"work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
+OWNER={"customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -46,7 +46,10 @@ class Access:
                 if self.role!="owner":raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                 svc=Service(self.db)
                 from . import retention,backup
-                if op=="retention_preview":data=retention.preview(svc)
+                if op=="customer_acceptance":
+                    if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
+                    data=ledger.acceptance_record(svc,rid,args["version_id"],args["decision"],args["note"])
+                elif op=="retention_preview":data=retention.preview(svc)
                 elif op=="retention_collect":data=retention.collect(svc,args["confirmation"])
                 elif op=="backup_export":data=backup.export(svc)
                 elif op=="backup_verify":data=backup.verify(args["path"])
@@ -182,12 +185,20 @@ class Access:
                 elif op=="restore_events":result=recovery.events(svc,rid)
                 elif op=="version_history":result=ledger.history(svc,rid,args["capability_id"])
                 elif op=="version_record":result=ledger.version_record(svc,rid,args["capability_id"],args["label"],args["changes"],args.get("limitations",""),args["expected_revision"],args.get("actor","authorized-reviewer"))
-                elif op=="evidence_record":result=ledger.external_evidence(svc,rid,args["version_id"],args["check_name"],args["expected"],args["actual"],args.get("actor","external-client"))
+                elif op=="evidence_record":
+                    from .ledger_evidence import claim
+                    result=claim(svc,rid,args["version_id"],args["check_name"],args["expected"],args["actual"],args.get("actor","external-client"),args.get("metadata"))
+                elif op=="evidence_search":
+                    from .ledger_evidence import search
+                    result=search(svc,rid,args.get("query",""),args.get("version_id"),args.get("limit",50),args.get("offset",0))
                 elif op=="defect_record":result=ledger.defect_record(svc,rid,args["version_id"],args["evidence_id"],args["symptom"],args.get("root_cause"))
                 elif op=="repair_record":result=ledger.repair_record(svc,rid,args["defect_id"],args["version_id"],args["evidence_id"])
-                elif op in {"work_audit","work_prepare"}:
-                    from . import workflow
-                    result=workflow.audit(svc,rid,args.get("limit",4)) if op=="work_audit" else workflow.prepare(svc,rid,args.get("limit",4),args.get("request_key"),args.get("defer",False),args.get("job_id"))
+                elif op in {"work_audit","work_prepare","workflows_list","work_finalize"}:
+                    from . import universal_workflow as w
+                    if op=="work_audit":result=w.status(svc,rid,self.role,args.get("workflow_id"),args.get("limit",4))
+                    elif op=="workflows_list":result=w.listing(svc,rid,args.get("limit",50),args.get("offset",0))
+                    elif op=="work_finalize":result=w.finalize(svc,rid,self.role,args["workflow_id"],args["expected_revision"])
+                    else:result=w.start(svc,rid,self.role,args.get("limit",4),args.get("request_key"),args.get("defer",False),args.get("job_id"),args.get("workflow_id"))
                     basis=semantics.revision(svc,rid)
                 elif op=="index_refresh":result=jobs.refresh(svc,rid,args.get("defer",False),args.get("job_id"),args.get("request_key"));basis=semantics.revision(svc,rid)
                 elif op=="job_status":result=jobs.status(svc,rid,args["job_id"])
