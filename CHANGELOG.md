@@ -1,3 +1,10 @@
+## 0.1.0a31 - Portable knowledge and recovery protection
+
+- Export a private PORTABLE_KNOWLEDGE backup from the canonical store; exclude local authentication/configuration sidecars, invalidate copied review credentials, fence copied jobs and disable all copied watchers.
+- Preserve historical knowledge, recorded evidence and CAS objects; record schema and knowledge counts and verify feature image hashes.
+- Protect deep and symbol snapshots plus semantic impact history from CAS collection.
+- Owner-local backup remains available. Materialized knowledge is not automatically activated. Portable content may still include private source or user text; never publish it. Schema 29 retained.
+
 ## 0.1.0a30 - Project Brain roadmap and delivery evidence
 
 - Derive requirement and feature lifecycle from current linked version evidence, preserving planning state and historical deployment.

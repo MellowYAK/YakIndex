@@ -67,7 +67,7 @@ def _protected(s):
     def visit(x):
         if isinstance(x,dict):
             for k,v in x.items():
-                if k in {"sha256","current_sha256","target_sha256"} and v is not None:
+                if k in {"sha256","current_sha256","target_sha256","old_sha256","new_sha256","source_sha256"} and v is not None:
                     if not valid_hash(v):raise ValueError("GC_JOURNAL_HASH_INVALID")
                     keep.add(v)
                 else:visit(v)
@@ -81,6 +81,15 @@ def _protected(s):
         if row[0] is not None:
             if not valid_hash(row[0]):raise ValueError("GC_REFERENCE_INVALID")
             keep.add(row[0])
+    tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table,column in (("deep_snapshot","sha256"),("symbol_snapshot","sha256")):
+        if table in tables:
+            for row in c.execute("SELECT "+column+" FROM "+table):
+                if not valid_hash(row[0]):raise ValueError("GC_REFERENCE_INVALID")
+                keep.add(row[0])
+    for table,column in (("semantic_delta","payload"),("deep_review_impact_history","evidence")):
+        if table in tables:
+            for row in c.execute("SELECT "+column+" FROM "+table):visit(json.loads(row[0]))
     keep.update(_backup_roots(s))
     return keep
 

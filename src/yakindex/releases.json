@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a31",
+    "status": "candidate",
+    "added": [
+      "Portable knowledge backup profile, recorded knowledge counts and feature image integrity checks; copied review/job/watch operations fenced without modifying live state."
+    ],
+    "fixed": [
+      "CAS retention protects retained deep source snapshots, symbol snapshots, semantic delta and impact history references."
+    ],
+    "changed": [
+      "Portable backups omit authentication and local configuration sidecars, remain private and are never automatically activated. Schema 29 retained."
+    ]
+  },
+  {
     "version": "0.1.0a30",
     "status": "candidate",
     "added": [

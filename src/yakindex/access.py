@@ -70,7 +70,7 @@ class Access:
                     data=ledger.acceptance_record(svc,rid,args["version_id"],args["decision"],args["note"])
                 elif op=="retention_preview":data=retention.preview(svc)
                 elif op=="retention_collect":data=retention.collect(svc,args["confirmation"])
-                elif op=="backup_export":data=backup.export(svc)
+                elif op=="backup_export":data=backup.export(svc,args.get("profile","OWNER_LOCAL"))
                 elif op=="backup_verify":data=backup.verify(args["path"])
                 elif op=="backup_materialize":data=backup.materialize(args["path"],args["root_id"],args["checkpoint_id"],args["destination"])
                 else:
