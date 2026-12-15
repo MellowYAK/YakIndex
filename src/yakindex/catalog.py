@@ -93,7 +93,8 @@ def detail(s,rid,aid,limit=20):
     for r in s.conn.execute("SELECT * FROM asset_annotation WHERE root_id=? AND asset_id=? ORDER BY rowid DESC LIMIT ?",(rid,aid,min(50,max(1,int(limit))))):
         x=row_json(r);x["profile"]=stored_profile(s.conn,r["id"]);x["freshness"]="CURRENT" if a["status"]=="present" and a["sha256"]==r["sha256"] else "STALE";rows.append(x)
     from .functional_intelligence import asset_context
-    return {"asset":dict(a),"annotations":rows,"functional_context":asset_context(s,rid,aid,limit)}
+    from .localized_metadata import present
+    return {"asset":dict(a),"annotations":rows,"localized":present(s,rid,"asset",aid) if a["status"]=="present" else {},"functional_context":asset_context(s,rid,aid,limit)}
 def pending(s,rid,limit=20):
     rows=[]
     for r in s.conn.execute("SELECT x.*,a.path,a.sha256 AS current_hash,a.status AS asset_status FROM asset_annotation x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? AND x.state='PROPOSED' ORDER BY x.rowid DESC LIMIT ?",(rid,min(50,max(1,int(limit))))):
@@ -109,7 +110,8 @@ def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
     # Latest confirmed description for each asset; older versions remain in detail history.
     sql="""SELECT x.*,a.path,a.kind,a.sha256 AS current_hash,a.status AS asset_status FROM asset_annotation x JOIN asset a ON a.id=x.asset_id AND a.root_id=x.root_id WHERE x.root_id=? AND x.state='CONFIRMED' AND x.rowid=(SELECT max(y.rowid) FROM asset_annotation y WHERE y.asset_id=x.asset_id AND y.root_id=x.root_id AND y.state='CONFIRMED')"""
     if not include_stale:sql+=" AND a.status='present' AND a.sha256=x.sha256"
-    candidates={}
+    from .localized_metadata import present as localized
+    candidates={};current_confirmed=set()
     if words:
         match=" OR ".join('"'+w+'"*' for w in words)
         ranked={r["annotation_id"]:i for i,r in enumerate(c.execute("SELECT annotation_id FROM annotation_search WHERE annotation_search MATCH ? AND root_id=? ORDER BY bm25(annotation_search)",(match,rid)))}
@@ -117,10 +119,13 @@ def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
     for r in c.execute(sql,(rid,)):
         x=row_json(r)
         pr=stored_profile(c,x["id"])
-        if category and normalize(category) not in {normalize(v) for v in [x["category"]]+pr.get("categories",[])}:continue
-        if tag and normalize(tag) not in {normalize(v) for v in x["tags"]+pr.get("tags",[])}:continue
-        if words and x["id"] not in ranked and not any(w in normalize(json.dumps([x["path"],x["summary"],x["tags"],x["aliases"],pr],ensure_ascii=False)) for w in words):continue
-        candidates[x["asset_id"]]=(ranked.get(x["id"],100000),{"asset_id":x["asset_id"],"path":x["path"],"kind":x["kind"],"sha256":x["current_hash"],"annotation_sha256":x["sha256"],"profile":pr,"category":x["category"],"summary":x["summary"],"tags":x["tags"],"aliases":x["aliases"],"confidence":x["confidence"],"limitations":x["limitations"],"freshness":"CURRENT" if x["asset_status"]=="present" and x["current_hash"]==x["sha256"] else "STALE","match_type":"SEMANTIC_METADATA","reviewed_at":x["reviewed_at"]})
+        loc=localized(s,rid,"asset",x["asset_id"]) if x["asset_status"]=="present" else {}
+        if x["asset_status"]=="present" and x["current_hash"]==x["sha256"]:current_confirmed.add(x["asset_id"])
+        localized_tags=[v for item in loc.values() for v in item.get("tags",[])]
+        if category and normalize(category) not in {normalize(v) for v in [x["category"]]+pr.get("categories",[])+localized_tags}:continue
+        if tag and normalize(tag) not in {normalize(v) for v in x["tags"]+pr.get("tags",[])+localized_tags}:continue
+        if words and x["id"] not in ranked and not any(w in normalize(json.dumps([x["path"],x["summary"],x["tags"],x["aliases"],pr,loc],ensure_ascii=False)) for w in words):continue
+        candidates[x["asset_id"]]=(ranked.get(x["id"],100000),{"asset_id":x["asset_id"],"path":x["path"],"kind":x["kind"],"sha256":x["current_hash"],"annotation_sha256":x["sha256"],"profile":pr,"localized":loc,"category":x["category"],"summary":x["summary"],"tags":x["tags"],"aliases":x["aliases"],"confidence":x["confidence"],"limitations":x["limitations"],"freshness":"CURRENT" if x["asset_status"]=="present" and x["current_hash"]==x["sha256"] else "STALE","match_type":"SEMANTIC_METADATA","reviewed_at":x["reviewed_at"]})
     # Existing structural index and confirmed capability names provide fallback before enrichment.
     if words and not category and not tag:
         from .graph import search as symbol_search
@@ -134,6 +139,18 @@ def search(s,rid,query="",category="",tag="",include_stale=False,limit=20):
             if aid in candidates:continue
             a=c.execute("SELECT id,path,kind,sha256 FROM asset WHERE root_id=? AND id=? AND status='present'",(rid,aid)).fetchone()
             if a:candidates[aid]=(200000,{"asset_id":aid,"path":a["path"],"kind":a["kind"],"sha256":a["sha256"],"summary":None,"category":None,"tags":[],"freshness":"STRUCTURAL_ONLY","match_type":"PATH_SYMBOL_OR_CAPABILITY"})
+    # Structural metadata is visible and searchable before semantic review.
+    for asset_row in c.execute("SELECT id,path,kind,sha256 FROM asset WHERE root_id=? AND status='present' AND sha256 IS NOT NULL ORDER BY path",(rid,)):
+        aid=asset_row["id"]
+        if aid in current_confirmed:continue
+        loc=localized(s,rid,"asset",aid)
+        local_tags={normalize(v) for item in loc.values() for v in item.get("tags",[])}
+        if category and normalize(category) not in local_tags|{normalize(asset_row["kind"])}:continue
+        if tag and normalize(tag) not in local_tags:continue
+        if words and aid not in candidates and not any(w in normalize(json.dumps([asset_row["path"],loc],ensure_ascii=False)) for w in words):continue
+        previous=candidates.get(aid)
+        if previous:previous[1]["localized"]=loc
+        else:candidates[aid]=(300000,{"asset_id":aid,"path":asset_row["path"],"kind":asset_row["kind"],"sha256":asset_row["sha256"],"summary":None,"category":asset_row["kind"],"tags":[],"localized":loc,"freshness":"STRUCTURAL_ONLY","match_type":"GENERATED_STRUCTURAL"})
     from .inventory import language
     result=[{**x[1],"language":language(x[1]["path"]) if x[1]["kind"]=="source" else None} for x in sorted(candidates.values(),key=lambda x:(x[0],x[1]["path"]))]
     return {"items":result[:limit],"total":len(result),"truncated":len(result)>limit,"scope":"indexed root","mode":"LOCAL_KEYWORD_METADATA","limitations":"Lexical search, not vector similarity. Results are source mappings, not runtime verification."}

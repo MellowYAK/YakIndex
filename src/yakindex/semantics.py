@@ -277,7 +277,8 @@ def invalidate(c,rid,rev):
 
 def capabilities(s,rid):
     from .functional_profiles import capability as profile
-    return [{**dict(r),"profile":profile(s.conn,rid,r["id"])} for r in s.conn.execute("SELECT cap.*,co.name AS component FROM capability cap JOIN component co ON co.id=cap.component_id WHERE cap.root_id=? ORDER BY cap.name",(rid,))]
+    from .localized_metadata import present
+    return [{**dict(r),"profile":profile(s.conn,rid,r["id"]),"localized":present(s,rid,"capability",r["id"])}  for r in s.conn.execute("SELECT cap.*,co.name AS component FROM capability cap JOIN component co ON co.id=cap.component_id WHERE cap.root_id=? ORDER BY cap.name",(rid,))]
 
 def capability(s,rid,capid):
     row=s.conn.execute("SELECT cap.*,co.name AS component FROM capability cap JOIN component co ON co.id=cap.component_id AND co.root_id=cap.root_id WHERE cap.root_id=? AND cap.id=?",(rid,capid)).fetchone()
@@ -286,4 +287,6 @@ def capability(s,rid,capid):
     cap["links"]=[dict(r) for r in s.conn.execute("SELECT * FROM capability_asset WHERE capability_id=?",(capid,))]
     from .functional_profiles import capability as profile
     cap["profile"]=profile(s.conn,rid,capid)
+    from .localized_metadata import present
+    cap["localized"]=present(s,rid,"capability",capid)
     return cap

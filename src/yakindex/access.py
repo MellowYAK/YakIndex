@@ -206,6 +206,8 @@ class Access:
                     else:
                         result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                         result["deep_review"]=deep.report(svc.conn,rid)
+                        from .preferences import language
+                        result["metadata_language_policy"]={"preferred_language":language(svc.db),"supported_languages":["en","he","ru"],"profile_field":"localized","required_fields":["title","description","tags","aliases"],"preserve_original":True}
                 elif op=="analysis_next":result=semantics.next_batch(svc,rid,args.get("max_files",6),args.get("asset_ids"),args.get("batch_id"),args.get("claim_id"),args.get("lease_seconds"))
                 elif op=="analysis_batch_close":result=semantics.batch_close(svc,rid,args["batch_id"],args["reason"],args.get("actor","authorized-reviewer"))
                 elif op=="analysis_submit":result=semantics.submit(svc,rid,args["batch_id"],args["basis_revision"],args["proposal"],args.get("actor","external-client"),args.get("claim_id"),args.get("lease_generation"))

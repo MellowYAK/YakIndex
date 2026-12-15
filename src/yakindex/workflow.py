@@ -74,6 +74,12 @@ def audit(s,rid,limit=4):
             if result["state"] in {"INDEXED_SCOPE_REVIEWED","INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"}:result["state"]="SEMANTIC_WORK_PENDING"
             if not action or action["operation"]=="analysis_plan":
                 action={"operation":"work_prepare" if deep["by_file_state"].get("NOT_SCANNED") else "review_units_list","arguments":{"root_id":rid},"required_role":"write" if deep["by_file_state"].get("NOT_SCANNED") else "read","reason":"DEEP_REVIEW_REQUIRED"}
+        from . import localized_metadata
+        localization=localized_metadata.summary(s,rid,limit)
+        result["localization"]=localization
+        if localization["preferred_language_missing"] and not action:
+            action={"operation":"metadata_list","arguments":{"root_id":rid,"locale":localization["preferred_language"]},"required_role":"read","reason":"TRANSLATION_REQUIRED"}
+            if result["state"] in {"INDEXED_SCOPE_REVIEWED","INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"}:result["state"]="LOCALIZATION_WORK_PENDING"
         result["next_action"]=action
         result["project_brain"]={"counts":{r[0]:r[1] for r in c.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))},"roadmap_operation":"feature_roadmap","search_operation":"feature_search","development_authorized_by_saved_idea":False}
         result["functional_coverage"]=t["coverage"]

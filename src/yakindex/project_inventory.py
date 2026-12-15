@@ -348,8 +348,10 @@ def rows(s,rid,kind="",query="",limit=100,offset=0,include_removed=False):
     for r in s.conn.execute("SELECT * FROM project_record WHERE root_id=? ORDER BY kind,ecosystem,scope,name",(rid,)):
         if (kinds and r["kind"] not in kinds) or (not include_removed and r["state"]!="CURRENT"):continue
         p=json.loads(r["payload"])
-        if query and query not in canon(p).casefold():continue
-        result.append({**p,"fingerprint":r["fingerprint"],"updated_at":r["updated_at"],"state":r["state"]})
+        from .localized_metadata import present
+        loc=present(s,rid,"inventory",r["id"]) if r["state"]=="CURRENT" else {}
+        if query and query not in canon(p).casefold() and query not in canon(loc).casefold():continue
+        result.append({**p,"localized":loc,"fingerprint":r["fingerprint"],"updated_at":r["updated_at"],"state":r["state"]})
     return {"items":result[offset:offset+limit],"total":len(result),"next_cursor":offset+limit if offset+limit<len(result) else None}
 
 def history(s,rid,record_id,limit=50):

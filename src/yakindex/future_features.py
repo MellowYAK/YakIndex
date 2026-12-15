@@ -125,7 +125,8 @@ def status(s,rid,fid):
             "runtime_verified":False,"note_code":"FEATURE_RUNTIME_REQUIRES_EXPLICIT_LEDGER_EVIDENCE"}
 def get(s,rid,fid):
     from .feature_images import metadata
-    f=row(s.conn,rid,fid);return {**f,"implementation":status(s,rid,fid),"images":metadata(s,rid,fid)}
+    from .localized_metadata import present
+    f=row(s.conn,rid,fid);return {**f,"implementation":status(s,rid,fid),"images":metadata(s,rid,fid),"localized":present(s,rid,"feature",fid)}
 def update(s,rid,fid,changes,expected_revision,actor="external-client",review=False):
     if not isinstance(changes,dict) or not changes or set(changes)-EDITABLE:raise ValueError("FEATURE_INVALID_CHANGES")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
@@ -222,7 +223,9 @@ def listing(s,rid,state=None,query="",limit=50,offset=0,category=None):
     ids=[r[0] for r in s.conn.execute("SELECT id FROM future_feature WHERE root_id=? AND (? IS NULL OR state=?)"+categories[category]+" ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END,number",(rid,state,state))]
     if query:
         matches={r["id"] for r in candidates(s.conn,rid,query,len(ids))}
-        ids=[i for i in ids if i in matches]
+        from .localized_metadata import present,normal
+        q=normal(query)
+        ids=[i for i in ids if i in matches or q in normal(json.dumps(present(s,rid,"feature",i),ensure_ascii=False))]
     items=[get(s,rid,i) for i in ids[offset:offset+limit]]
     counts={r[0]:r[1] for r in s.conn.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))}
     return {"items":items,"total":len(ids),"counts":counts,"existing_capabilities":s.conn.execute("SELECT count(*) FROM capability WHERE root_id=? AND semantic_state='CONFIRMED'",(rid,)).fetchone()[0],"next_cursor":offset+limit if offset+limit<len(ids) else None}

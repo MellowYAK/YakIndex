@@ -229,7 +229,10 @@ def submit(s,rid,expected_revision,items,actor):
             if not isinstance(links,list) or len(links)>30 or any(not isinstance(v,str) for v in links) or (cl=="CAPABILITY" and not links):raise ValueError("Capability references required")
             for cid in links:
                 if not c.execute("SELECT 1 FROM capability k JOIN capability_asset l ON l.capability_id=k.id WHERE k.root_id=? AND k.id=? AND k.semantic_state='CONFIRMED' AND l.asset_id=? AND l.sha256=?",(rid,cid,row["asset_id"],row["sha256"])).fetchone():raise ValueError("Capability reference outside current source")
-            payload={"localized":{k:validate_locale(v) for k,v in locales.items()},"capability_ids":links,"limitations":limits,"source_sha256":row["sha256"],"runtime_verification":"NOT_INFERRED"}
+            prior=c.execute("SELECT payload FROM deep_review_event WHERE unit_id=? ORDER BY rowid DESC LIMIT 1",(ident,)).fetchone()
+            translations=json.loads(prior[0]).get("localized",{}) if prior else {}
+            translations.update({k:validate_locale(v) for k,v in locales.items()})
+            payload={"localized":translations,"capability_ids":links,"limitations":limits,"source_sha256":row["sha256"],"runtime_verification":"NOT_INFERRED"}
             eid=uid();c.execute("INSERT INTO deep_review_event VALUES(?,?,?,?,?,?)",(eid,ident,cl,encode(payload),actor,now()));ids.append(eid)
         c.commit();return {"review_ids":ids,"recorded":len(ids),"coverage":report(c,rid,5)}
     except BaseException:c.rollback();raise
