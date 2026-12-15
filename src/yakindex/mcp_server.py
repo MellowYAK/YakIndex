@@ -170,6 +170,10 @@ def build(access):
         return access.call("review_unit_prior",root_id,unit_id=unit_id)
 
     @register()
+    def yakindex_review_impact_list(root_id:str,limit:int=50,offset:int=0)->dict:
+        """List potential source-review invalidation from changed files, dependency graphs and declarations."""
+        return access.call("review_impact_list",root_id,limit=limit,offset=offset)
+    @register()
     def yakindex_review_queue_status(root_id:str)->dict:
         """Inspect recent review batches and active count without revealing lease tokens."""
         return access.call("review_queue_status",root_id)

@@ -200,7 +200,8 @@ def refresh(s,rid):
 CURRENT="""FROM asset a LEFT JOIN deep_head h ON h.root_id=a.root_id AND h.asset_id=a.id
 LEFT JOIN deep_snapshot d ON d.id=h.snapshot_id AND d.root_id=a.root_id AND d.asset_id=a.id AND d.sha256=a.sha256 AND d.path=a.path"""
 LATEST="""LEFT JOIN deep_review_event r ON r.rowid=(SELECT max(e.rowid) FROM deep_review_event e WHERE e.unit_id=u.id)"""
-REVIEWED="""r.id IS NOT NULL AND r.classification<>'UNCERTAIN' AND (r.classification<>'CAPABILITY' OR
+CONTEXT_STALE="""EXISTS(SELECT 1 FROM deep_review_impact i WHERE i.root_id=d.root_id AND i.asset_id=d.asset_id AND r.rowid<=i.review_watermark)"""
+REVIEWED="""r.id IS NOT NULL AND NOT """+CONTEXT_STALE+""" AND r.classification<>'UNCERTAIN' AND (r.classification<>'CAPABILITY' OR
 (json_array_length(json_extract(r.payload,'$.capability_ids'))>0 AND NOT EXISTS(SELECT 1 FROM json_each(r.payload,'$.capability_ids') j WHERE NOT EXISTS(
 SELECT 1 FROM capability k JOIN capability_asset ca ON ca.capability_id=k.id WHERE k.root_id=d.root_id AND k.semantic_state='CONFIRMED' AND k.id=j.value AND ca.asset_id=d.asset_id AND ca.sha256=d.sha256))))"""
 def file_states(c,rid):
@@ -223,10 +224,11 @@ def report(c,rid,limit=8):
     c.create_function("deep_parser_identity",1,parser_id,deterministic=True)
     files=file_states(c,rid);states=Counter(v["state"] for v in files.values())
     kinds={r["kind"]:r["n"] for r in c.execute("SELECT u.kind,count(*) AS n "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND d.parser=deep_parser_identity(a.path) GROUP BY u.kind",(rid,))}
-    return {"files":len(files),"units":sum(v["units"] for v in files.values()),"reviewed":sum(v["reviewed"] for v in files.values()),"by_kind":kinds,"by_file_state":dict(states),"all_complete":bool(files) and states["COMPLETE"]==len(files),"gaps":[{k:v.get(k) for k in ("id","path","sha256","state","reason","units","reviewed")} for v in sorted(files.values(),key=lambda v:v["path"]) if v["state"]!="COMPLETE"][:limit],"runtime_verification":"NOT_INFERRED","scope":"STATIC_SYNTAX_AND_AUTHORIZED_SEMANTIC_REVIEW"}
+    context_stale=c.execute("SELECT count(*) "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND d.parser=deep_parser_identity(a.path) AND "+CONTEXT_STALE,(rid,)).fetchone()[0]
+    return {"context_stale_reviews":context_stale,"files":len(files),"units":sum(v["units"] for v in files.values()),"reviewed":sum(v["reviewed"] for v in files.values()),"by_kind":kinds,"by_file_state":dict(states),"all_complete":bool(files) and states["COMPLETE"]==len(files),"gaps":[{k:v.get(k) for k in ("id","path","sha256","state","reason","units","reviewed")} for v in sorted(files.values(),key=lambda v:v["path"]) if v["state"]!="COMPLETE"][:limit],"runtime_verification":"NOT_INFERRED","scope":"STATIC_SYNTAX_AND_AUTHORIZED_SEMANTIC_REVIEW"}
 def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=None):
     s.root(rid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset));args=[rid];c=s.conn
-    sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,d.state AS parser_state,d.reason,r.classification,r.id AS review_id,r.payload AS review,CASE WHEN "+REVIEWED+" THEN 1 ELSE 0 END AS reviewed "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'"
+    sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,d.state AS parser_state,d.reason,r.classification,r.id AS review_id,r.payload AS review,CASE WHEN "+CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale,CASE WHEN "+REVIEWED+" THEN 1 ELSE 0 END AS reviewed "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'"
     if asset_id is not None:
         if not c.execute("SELECT 1 FROM asset WHERE root_id=? AND id=?",(rid,asset_id)).fetchone():raise ValueError("Asset outside scope")
         sql+=" AND a.id=?";args.append(asset_id)
@@ -253,12 +255,18 @@ def prior_reviews(s,rid,unit_id):
     s.root(rid);c=s.conn
     unit=c.execute("SELECT u.*,d.asset_id,d.sha256,d.path FROM deep_unit u JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? AND u.id=?",(rid,unit_id)).fetchone()
     if not unit:raise ValueError("Review unit outside scope")
-    rows=c.execute("""SELECT d.sha256,d.path,d.parser,u.id,u.start_line,u.end_line,r.id AS review_id,r.classification,r.payload
+    parent=c.execute("SELECT kind,syntax_kind,name,branch_role,fingerprint FROM deep_unit WHERE id=? AND snapshot_id=?",(unit["parent_id"],unit["snapshot_id"])).fetchone()
+    rows=c.execute("""SELECT d.sha256,d.path,d.parser,u.id,u.start_line,u.end_line,r.id AS review_id,r.classification,r.payload,p.kind AS parent_kind,p.syntax_kind AS parent_syntax_kind,p.name AS parent_name,p.branch_role AS parent_role,p.fingerprint AS parent_fingerprint
         FROM deep_snapshot d JOIN deep_unit u ON u.snapshot_id=d.id
         JOIN deep_review_event r ON r.rowid=(SELECT max(e.rowid) FROM deep_review_event e WHERE e.unit_id=u.id)
+        LEFT JOIN deep_unit p ON p.id=u.parent_id AND p.snapshot_id=u.snapshot_id
         WHERE d.root_id=? AND d.asset_id=? AND d.id<>? AND u.fingerprint=? AND u.kind=? AND u.syntax_kind=? AND u.name=? AND u.branch_role=?
         ORDER BY r.rowid DESC LIMIT 10""",(rid,unit["asset_id"],unit["snapshot_id"],unit["fingerprint"],unit["kind"],unit["syntax_kind"],unit["name"],unit["branch_role"]))
-    return {"unit_id":unit_id,"items":[{**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED"} for r in rows],"runtime_verification":"NOT_INFERRED"}
+    items=[]
+    for r in rows:
+        same=bool(parent and tuple(parent)==tuple(r[k] for k in ("parent_kind","parent_syntax_kind","parent_name","parent_role","parent_fingerprint"))) or (parent is None and r["parent_kind"] is None)
+        items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same else "PARENT_CONTEXT_CHANGED"})
+    return {"unit_id":unit_id,"items":items,"multiple_candidates":len(items)>1,"runtime_verification":"NOT_INFERRED"}
 def validate_locale(value):
     if not isinstance(value,dict) or set(value)-{"title","description","tags","aliases"}:raise ValueError("INVALID_LOCALIZED_METADATA")
     out={}

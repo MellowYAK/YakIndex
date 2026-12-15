@@ -1,3 +1,10 @@
+## 0.1.0a28.post3 — Incremental review impact
+
+- Track potential source and dependency impact using prior and current static graphs.
+- Preserve historical reviews while invalidating affected review completion.
+- Expose impact reasons, stale review counts and parent-context evidence in GUI, MCP and handoff.
+- Additive schema 27. No project execution or automatic semantic confirmation.
+
 ## 0.1.0a28.post2 — Durable parallel semantic work queue
 
 - Reserve bounded, prioritized source review batches with exclusive expiring leases.

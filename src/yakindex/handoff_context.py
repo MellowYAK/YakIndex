@@ -6,7 +6,7 @@ from . import universal_workflow,ledger,graph
 from .request_audit import current_request
 
 SCHEMA="yakindex.project-handoff/3"
-EXTRA_SECTIONS={"deep_review":"review_units_list","localization":"metadata_list","graph_resolution":"graph_resolution_list"}
+EXTRA_SECTIONS={"review_impact":"review_impact_list","deep_review":"review_units_list","localization":"metadata_list","graph_resolution":"graph_resolution_list"}
 # SQL fragments are internal constants, never supplied by a client.
 SECTIONS={
     "assets":("SELECT id,path,kind,sha256,size,status,revision FROM asset WHERE root_id=? ORDER BY path,id","files_list"),
@@ -67,6 +67,7 @@ def token(c,rid,basis):
         "SELECT x.* FROM graph_attempt x WHERE x.root_id=? ORDER BY x.revision",
         "SELECT e.* FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid",
         "SELECT ordinal,source,target,relation,data FROM graph_edge WHERE root_id=? ORDER BY ordinal",
+        "SELECT * FROM deep_review_impact WHERE root_id=? ORDER BY asset_id",
     ):
         for row in c.execute(sql,(rid,)):
             digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
@@ -80,8 +81,9 @@ def version_identity(c,rid,kind):
 def page(s,rid,section,limit,offset,expanded):
     from . import future_features
     if section in EXTRA_SECTIONS:
-        from . import deep_review,localized_metadata,graph_resolution
-        if section=="deep_review":data=deep_review.listing(s,rid,pending=False,limit=limit,offset=offset)
+        from . import deep_review,localized_metadata,graph_resolution,review_impact
+        if section=="review_impact":data=review_impact.listing(s,rid,limit,offset)
+        elif section=="deep_review":data=deep_review.listing(s,rid,pending=False,limit=limit,offset=offset)
         elif section=="localization":data=localized_metadata.listing(s,rid,pending=False,limit=limit,offset=offset)
         else:data=graph_resolution.listing(s,rid,limit=limit,offset=offset,unresolved=False)
         return {"items":sanitize(data["items"]),"next_cursor":data["next_cursor"],"more_operation":EXTRA_SECTIONS[section],"section":section}

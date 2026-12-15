@@ -31,7 +31,7 @@ def claim(s,rid,actor,limit=20,lease_seconds=600,kind=None,asset_id=None,max_sou
  c.execute("BEGIN IMMEDIATE")
  try:
   basis=revision(s,rid);at=clock();clean(c,rid,basis,at)
-  sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND d.parser=deep_parser_identity(a.path) AND NOT coalesce(("+deep.REVIEWED+"),0) AND NOT EXISTS(SELECT 1 FROM deep_review_claim q JOIN deep_review_batch b ON b.id=q.batch_id WHERE q.unit_id=u.id AND q.finished=0 AND b.state='ACTIVE')"
+  sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification,CASE WHEN "+deep.CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" WHERE a.root_id=? AND a.status='present' AND a.kind='source' AND d.parser=deep_parser_identity(a.path) AND NOT coalesce(("+deep.REVIEWED+"),0) AND NOT EXISTS(SELECT 1 FROM deep_review_claim q JOIN deep_review_batch b ON b.id=q.batch_id WHERE q.unit_id=u.id AND q.finished=0 AND b.state='ACTIVE')"
   args=[rid]
   if asset_id is not None:
    if not c.execute("SELECT 1 FROM asset WHERE root_id=? AND id=?",(rid,asset_id)).fetchone():raise ValueError("Asset outside scope")
@@ -71,7 +71,7 @@ def resume(s,rid,batch_id,lease_token,release=False):
   else:
    until=expiry(b["lease_seconds"])
    c.execute("UPDATE deep_review_batch SET expires_at=? WHERE id=?",(until,batch_id))
-   rows=c.execute("SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" JOIN deep_review_claim q ON q.unit_id=u.id WHERE q.batch_id=? AND q.finished=0 AND a.root_id=? AND a.status='present' ORDER BY a.path,u.ordinal",(batch_id,rid)).fetchall()
+   rows=c.execute("SELECT u.*,a.path,a.id AS asset_id,a.sha256,r.id AS review_id,r.payload AS review,r.classification,CASE WHEN "+deep.CONTEXT_STALE+" THEN 1 ELSE 0 END AS context_stale "+deep.CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+deep.LATEST+" JOIN deep_review_claim q ON q.unit_id=u.id WHERE q.batch_id=? AND q.finished=0 AND a.root_id=? AND a.status='present' ORDER BY a.path,u.ordinal",(batch_id,rid)).fetchall()
    items=[{**dict(r),"review":deep.json.loads(r["review"]) if r["review"] else None} for r in rows]
    result={"batch_id":batch_id,"basis_revision":basis,"expires_at":until,"state":"ACTIVE","items":items}
   c.commit();return result

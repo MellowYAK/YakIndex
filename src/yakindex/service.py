@@ -99,8 +99,10 @@ class Service:
                     save({**prior,"status":"out_of_scope","sha256":None},prior,"scope_hidden" if prior["status"]!="out_of_scope" else "unchanged")
                 else:
                     save({**prior,"status":"deleted"},prior,"deleted")
-            from . import project_inventory
+            from . import project_inventory,graph_resolution
+            prior_dependency_fingerprint=graph_resolution.manifest_fingerprint(c,rid)
             dependency_stats=project_inventory.refresh(self,rid,root.resolve(),self.assets(rid),rev)
+            dependency_declarations_changed=prior_dependency_fingerprint!=graph_resolution.manifest_fingerprint(c,rid)
             prior_gen=c.execute("SELECT * FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
             prior_graph=graph.status(c,rid)
             if prior_gen and not dependency_stats["record_changes"] and not any(k!="unchanged" for k in counts) and prior_gen["commit_id"]==commit_id and prior_gen["branch"]==branch and prior_graph["head"] and prior_graph["head"]["engine"]==graph.ENGINE and prior_graph["last_attempt"]["state"] in {"published","unchanged"}:
@@ -112,6 +114,8 @@ class Service:
                 c.commit()
                 return result
             c.execute("INSERT INTO generation VALUES(?,?,?,?,?)",(rid,rev,commit_id,branch,at))
+            from . import review_impact
+            previous_review_graph=review_impact.reverse_graph(c,rid) if prior_gen and prior_graph["head"] else None
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             jobs.heartbeat(c,rid,job_fence)
             semantics.invalidate(c,rid,rev)
@@ -121,9 +125,10 @@ class Service:
             delta_result=semantic_delta.record(self,rid,rev)
             from . import deep_review
             deep_stats=deep_review.refresh(self,rid)
+            deep_impact=review_impact.record(c,rid,rev,previous_review_graph,graph_result,dependency_declarations_changed,bool(prior_gen))
             from . import future_features
             feature_changes=future_features.record_reconciliation(self,rid,rev)
-            result={"deep_review":deep_stats,"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result,"semantic_delta":delta_result,"feature_reconciliation":feature_changes}
+            result={"deep_review":deep_stats,"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result,"semantic_delta":delta_result,"deep_review_impact":deep_impact,"feature_reconciliation":feature_changes}
             jobs.publish(c,rid,job_fence,result)
             c.commit()
             return result

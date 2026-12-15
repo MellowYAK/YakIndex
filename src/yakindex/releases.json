@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a28.post3",
+    "status": "candidate",
+    "added": [
+      "Potential dependency impact tracking across previous and current source graphs, review invalidation watermark, GUI/MCP impact listing and handoff section."
+    ],
+    "fixed": [
+      "Context-affected reviews return to the pending queue without deleting historical content. Prior review suggestions identify exact parent fingerprint or changed context."
+    ],
+    "changed": [
+      "Additive schema 27; static impact is not runtime verification."
+    ]
+  },
+  {
     "version": "0.1.0a28.post2",
     "status": "candidate",
     "added": [
