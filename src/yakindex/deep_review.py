@@ -271,13 +271,15 @@ def validate_locale(value):
         if not isinstance(v,list) or len(v)>40 or any(not isinstance(t,str) or not t.strip() or len(t)>160 for t in v):raise ValueError("INVALID_LOCALIZED_METADATA")
         out[k]=list(dict.fromkeys(t.strip() for t in v))
     return out
-def submit(s,rid,expected_revision,items,actor):
+def submit(s,rid,expected_revision,items,actor,batch_id=None,lease_token=None):
     from .semantics import revision
     c=s.conn
     if not isinstance(items,list) or not 1<=len(items)<=50 or not isinstance(actor,str) or not actor.strip() or len(actor)>160:raise ValueError("Invalid review batch")
     c.execute("BEGIN IMMEDIATE")
     try:
         if revision(s,rid)!=expected_revision:raise ValueError("STALE source revision")
+        from . import review_queue
+        review_queue.fence(c,rid,expected_revision,[i.get("unit_id") for i in items if isinstance(i,dict)],batch_id,lease_token)
         seen=set();verified=set();ids=[]
         for item in items:
             if not isinstance(item,dict) or set(item)-{"unit_id","sha256","classification","localized","capability_ids","limitations","expected_review_id"}:raise ValueError("Invalid review fields")
@@ -300,5 +302,6 @@ def submit(s,rid,expected_revision,items,actor):
             translations.update({k:validate_locale(v) for k,v in locales.items()})
             payload={"localized":translations,"capability_ids":links,"limitations":limits,"source_sha256":row["sha256"],"runtime_verification":"NOT_INFERRED"}
             eid=uid();c.execute("INSERT INTO deep_review_event VALUES(?,?,?,?,?,?)",(eid,ident,cl,encode(payload),actor,now()));ids.append(eid)
+        review_queue.finish(c,batch_id,seen)
         c.commit();return {"review_ids":ids,"recorded":len(ids),"coverage":report(c,rid,5)}
     except BaseException:c.rollback();raise

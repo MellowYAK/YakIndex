@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==24:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==26:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -165,7 +165,12 @@ def connect(db):
             for statement in ROOT_SCHEMA:c.execute(statement)
             c.execute("PRAGMA user_version=25")
             version=25
-        if version!=25:
+        if version==25:
+            from .review_queue import SCHEMA as QUEUE_SCHEMA
+            for statement in QUEUE_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=26")
+            version=26
+        if version!=26:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a28.post2",
+    "status": "candidate",
+    "added": [
+      "Durable source-review work queue with atomic disjoint unit claims, lease renewal, release and partial checkpointing, exposed in GUI and MCP."
+    ],
+    "fixed": [
+      "Schema migration fast path matches current schema; stale or conflicting review claims are rejected in the same transaction as review submission."
+    ],
+    "changed": [
+      "Additive schema 26; original semantic review history preserved."
+    ]
+  },
+  {
     "version": "0.1.0a28.post1",
     "status": "candidate",
     "added": [],

@@ -1,3 +1,10 @@
+## 0.1.0a28.post2 — Durable parallel semantic work queue
+
+- Reserve bounded, prioritized source review batches with exclusive expiring leases.
+- Resume or release remaining units; partial submissions checkpoint atomically.
+- Shared GUI/API/MCP operations and additive schema 26.
+- No automatic semantic confirmation or project execution.
+
 ## 0.1.0a28.post1 — Remaining parser and import gaps
 
 - Normalize Batch input line endings without changing original source bytes or line anchors.

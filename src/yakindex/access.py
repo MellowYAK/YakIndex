@@ -5,9 +5,9 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"review_unit_prior","metadata_get","metadata_list","graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+READ={"review_queue_status","review_unit_prior","metadata_get","metadata_list","graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
-REVIEW={"metadata_put","review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
+REVIEW={"review_queue_claim","review_queue_resume","review_queue_release","metadata_put","review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
 OWNER={"root_rebind","backup_knowledge_materialize","restore_reconcile","release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
@@ -203,13 +203,18 @@ class Access:
                 elif op=="graph_resolution_list":
                     from . import graph_resolution
                     result=graph_resolution.listing(svc,rid,args.get("limit",100),args.get("offset",0),args.get("unresolved",True))
+                elif op in {"review_queue_status","review_queue_claim","review_queue_resume","review_queue_release"}:
+                    from . import review_queue as q
+                    if op=="review_queue_status":result=q.status(svc,rid)
+                    elif op=="review_queue_claim":result=q.claim(svc,rid,args.get("actor","authorized-reviewer"),args.get("limit",20),args.get("lease_seconds",600),args.get("kind"),args.get("asset_id"),args.get("max_source_lines",3000))
+                    else:result=q.resume(svc,rid,args["batch_id"],args["lease_token"],op=="review_queue_release")
                 elif op=="review_unit_prior":
                     from . import deep_review
                     result=deep_review.prior_reviews(svc,rid,args["unit_id"])
                 elif op in {"review_units_list","review_units_submit","analysis_plan"}:
                     from . import deep_review as deep
                     if op=="review_units_list":result=deep.listing(svc,rid,args.get("asset_id"),args.get("pending",True),args.get("limit",50),args.get("offset",0),args.get("kind"),args.get("query"))
-                    elif op=="review_units_submit":result=deep.submit(svc,rid,args["expected_revision"],args["items"],args.get("actor","authorized-reviewer"))
+                    elif op=="review_units_submit":result=deep.submit(svc,rid,args["expected_revision"],args["items"],args.get("actor","authorized-reviewer"),args.get("batch_id"),args.get("lease_token"))
                     else:
                         result=semantics.analysis_plan(svc,rid,args.get("max_files",6),args.get("asset_ids"))
                         result["deep_review"]=deep.report(svc.conn,rid)

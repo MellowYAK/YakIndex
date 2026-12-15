@@ -170,9 +170,25 @@ def build(access):
         return access.call("review_unit_prior",root_id,unit_id=unit_id)
 
     @register()
-    def yakindex_review_units_submit(root_id:str,expected_revision:int,items:list[dict],actor:str="authorized-reviewer")->dict:
+    def yakindex_review_queue_status(root_id:str)->dict:
+        """Inspect recent review batches and active count without revealing lease tokens."""
+        return access.call("review_queue_status",root_id)
+    @register()
+    def yakindex_review_queue_claim(root_id:str,actor:str="authorized-reviewer",limit:int=20,lease_seconds:int=600,kind:str|None=None,asset_id:str|None=None,max_source_lines:int=3000)->dict:
+        """Atomically reserve distinct pending units; retain returned token privately for resume or submission."""
+        return access.call("review_queue_claim",root_id,actor=actor,limit=limit,lease_seconds=lease_seconds,kind=kind,asset_id=asset_id,max_source_lines=max_source_lines)
+    @register()
+    def yakindex_review_queue_resume(root_id:str,batch_id:str,lease_token:str)->dict:
+        """Resume remaining units and renew the existing unexpired lease."""
+        return access.call("review_queue_resume",root_id,batch_id=batch_id,lease_token=lease_token)
+    @register()
+    def yakindex_review_queue_release(root_id:str,batch_id:str,lease_token:str)->dict:
+        """Release remaining units without marking them reviewed."""
+        return access.call("review_queue_release",root_id,batch_id=batch_id,lease_token=lease_token)
+    @register()
+    def yakindex_review_units_submit(root_id:str,expected_revision:int,items:list[dict],actor:str="authorized-reviewer",batch_id:str|None=None,lease_token:str|None=None)->dict:
         """Record individual localized source reviews with current source and capability references."""
-        return access.call("review_units_submit",root_id,expected_revision=expected_revision,items=items,actor=actor)
+        return access.call("review_units_submit",root_id,expected_revision=expected_revision,items=items,actor=actor,batch_id=batch_id,lease_token=lease_token)
     @register()
     def yakindex_analysis_plan(root_id:str,max_files:int=6,asset_ids:list[str]|None=None)->dict:return access.call("analysis_plan",root_id,max_files=max_files,asset_ids=asset_ids)
     @register()
