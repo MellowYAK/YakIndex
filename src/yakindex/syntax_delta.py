@@ -67,7 +67,14 @@ def parser_identity(lang,module,entry):
 
 def identity(path):
     spec=grammar_spec(path)
-    return parser_identity(*spec) if spec else None
+    ident=parser_identity(*spec) if spec else None
+    return ident+":batch-line-normalization-v1" if ident and spec[0]=="Batch" else ident
+
+def parser_bytes(data,path):
+    # Only the parser input is normalized. Every original logical source line is
+    # retained, including CRCRLF as two line breaks; original hashes remain unchanged.
+    if language(path)!="Batch":return data
+    return b"\n".join(data.splitlines())+(b"\n" if data.endswith((b"\r",b"\n")) else b"")
 
 @lru_cache(maxsize=64)
 def grammar(module,entry):
@@ -88,6 +95,7 @@ def parse(data,path):
     lang,module,entry=spec
     try:
         data.decode("utf-8","strict")
+        data=parser_bytes(data,path)
         tree=Parser(grammar(module,entry)).parse(data)
     except (ImportError,AttributeError,ValueError,TypeError,UnicodeError):
         return {"state":"UNKNOWN","reason":"PARSER_UNAVAILABLE_OR_ENCODING","symbols":{}}

@@ -1,3 +1,9 @@
+## 0.1.0a28.post1 — Remaining parser and import gaps
+
+- Normalize Batch input line endings without changing original source bytes or line anchors.
+- Resolve explicit JavaScript/TypeScript import reference identifiers for packages, Node modules and local stylesheets from parsed source.
+- Existing schema 25 and historical review records retained.
+
 ## 0.1.0a28 — Incremental semantic index
 
 - Add HTML, CSS and Batch grammar adapters to the locked dependency set.

@@ -123,7 +123,7 @@ def build(data,path,snapshot):
     if not spec:return manual("PARSER_UNSUPPORTED")
     try:
         from tree_sitter import Parser
-        lang,module,entry=spec;tree=Parser(syntax_delta.grammar(module,entry)).parse(data)
+        lang,module,entry=spec;data=syntax_delta.parser_bytes(data,path);tree=Parser(syntax_delta.grammar(module,entry)).parse(data)
     except (ImportError,AttributeError,ValueError,TypeError,UnicodeError):return manual("PARSER_UNAVAILABLE")
     if tree.root_node.has_error:return manual("PARSER_FAILED")
     branch_words=set("if else case switch match when unless conditional ternary catch except finally try loop while for guard rescue select".split())

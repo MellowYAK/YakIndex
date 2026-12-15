@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from . import syntax_delta
 from .inventory import language
 
-VERSION="endpoint-resolution-v3"
+VERSION="endpoint-resolution-v4"
 def key(v):return re.sub(r"[^a-z0-9_]+","_",str(v).casefold()).strip("_")
 def ident(kind,value):return "resolved:"+kind+":"+hashlib.sha256(value.encode()).hexdigest()[:32]
 def location(e):
@@ -80,7 +80,14 @@ def resolve(c,rid,snapshot,included,nodes,edges):
                                     value=data[src.start_byte:src.end_byte].decode("utf-8")
                                     if len(value)>1 and value[0] in "\"'" and value[-1]==value[0]:
                                         name=value[1:-1]
-                                        result.append({"start":n.start_point.row+1,"end":n.end_point.row+1,"module":name,"level":0,"symbol":None,"names":[name,PurePosixPath(name).name,name.split("/")[0]]})
+                                        parts=name.split("/")
+                                        package="/".join(parts[:2]) if name.startswith("@") else parts[0]
+                                        names=[name,PurePosixPath(name).name,package,"ref_"+name,"ref_"+package]
+                                        if name.startswith("."):
+                                            target=posixpath.normpath(posixpath.join(posixpath.dirname(path),name))
+                                            if target in paths and PurePosixPath(target).suffix.lower() in {".css",".scss",".sass",".less"}:
+                                                names.append("ref:stylesheet:"+target)
+                                        result.append({"start":n.start_point.row+1,"end":n.end_point.row+1,"module":name,"level":0,"symbol":None,"names":names})
                             stack.extend(n.named_children)
         except (OSError,UnicodeError,SyntaxError,ValueError,TypeError,ImportError,AttributeError,RecursionError):pass
         parsed[path]=result;return result

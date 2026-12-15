@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.0a28.post1",
+    "status": "candidate",
+    "added": [],
+    "fixed": [
+      "Normalize Batch parser input line endings while preserving original source hashes and logical line coordinates; recognize extractor reference IDs for explicit JS/TS package, Node and stylesheet imports."
+    ],
+    "changed": [
+      "Schema 25 retained; no synthetic runtime proof or silent resolution of unsupported syntax."
+    ]
+  },
+  {
     "version": "0.1.0a28",
     "status": "candidate",
     "added": [
