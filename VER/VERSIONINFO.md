@@ -1,3 +1,10 @@
+## 0.1.0a30 - Project Brain roadmap and delivery evidence
+
+- Derive requirement and feature lifecycle from current linked version evidence, preserving planning state and historical deployment.
+- Order project roadmap by dependencies before priority and pagination, expose blockers and exclude deferred ideas from recommendations.
+- Bind explicit import to previewed content when a preview hash is supplied; preserve original text. Search requirement descriptions and localized semantic values.
+- Extend shared API/MCP and localized Brain UI. Schema 29 retained. No automatic execution or inferred customer acceptance.
+
 ## 0.1.0a29.post1 - Runtime declaration and dependency context
 
 - Assess a bounded subset of stable npm and Cargo SemVer ranges without running project packages.

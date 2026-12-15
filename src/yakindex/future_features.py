@@ -1,5 +1,5 @@
 """Project-owned future features. Planning claims never certify runtime behavior."""
-import json,unicodedata,re
+import json,unicodedata,re,hashlib
 from .workspace import uid,now
 from . import ledger
 SCHEMA=[
@@ -34,10 +34,13 @@ def similarity(a,b):
 def candidates(c,rid,query,limit=10):
     q=normalize(query);found=[]
     if not q:return []
-    for r in c.execute("SELECT id,number,title,original,spec,purpose,execution_prompt,decision,state,priority FROM future_feature WHERE root_id=? ORDER BY number",(rid,)):
+    for r in c.execute("SELECT id,number,title,original,spec,purpose,execution_prompt,decision,state,priority,requirements FROM future_feature WHERE root_id=? ORDER BY number",(rid,)):
         d=dict(r)
         score=max(similarity(query,d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision"))
         if any(q in normalize(d[k]) for k in ("title","original","spec","purpose","execution_prompt","decision")):score=max(score,.9)
+        for req in json.loads(d["requirements"]):
+            desc=req.get("description","")
+            score=max(score,similarity(query,desc),.9 if q in normalize(desc) else 0)
         context_score=0.0
         for link in c.execute("""SELECT cap.name,cap.behavior FROM future_feature_link l JOIN capability cap ON cap.id=l.target_id AND cap.root_id=? WHERE l.feature_id=? AND l.kind='CAPABILITY' AND cap.semantic_state='CONFIRMED'""",(rid,d["id"])):
             context_score=max(context_score,similarity(query,link["name"]),similarity(query,link["behavior"]))
@@ -103,6 +106,14 @@ def status(s,rid,fid):
         d["current"]=current;d["axes"]=axes;links.append(d)
         if active and not current and kind!="IMAGE":stale=True
     reqs=[{**r,"implementation":"SOURCE_LINKED" if r["id"] in done else "OPEN","verification":"VERIFIED" if r["id"] in verified else "NOT_VERIFIED"} for r in f["requirements"]]
+    req_versions={r["id"]:[x for x in links if x["kind"]=="VERSION" and not x["historical"] and x["current"] and x["requirement_id"]==r["id"]] for r in reqs}
+    def delivery_axes(vs):
+        implemented=bool(vs) and all(x["axes"]["implementation"]=="IMPLEMENTED" for x in vs)
+        deployed=implemented and all(x["axes"]["deployment"]=="DEPLOYED" for x in vs)
+        accepted=deployed and all(x["axes"]["acceptance"]=="CUSTOMER_ACCEPTED" for x in vs)
+        return {"implementation":"IMPLEMENTED" if implemented else "UNCONFIRMED","deployment":"DEPLOYED" if deployed else "UNCONFIRMED",
+            "acceptance":"CUSTOMER_ACCEPTED" if accepted else "NOT_CONFIRMED","current_activation_confirmed":False}
+    for r in reqs:r["delivery"]=delivery_axes(req_versions[r["id"]])
     deps=[dict(r) for r in s.conn.execute("SELECT d.depends_on AS id,f.title,f.state FROM future_feature_dependency d JOIN future_feature f ON f.id=d.depends_on WHERE d.feature_id=? ORDER BY f.number",(fid,))]
     blocked=[]
     for dep in deps:
@@ -116,8 +127,17 @@ def status(s,rid,fid):
     if reqs and 0<len(done)<len(reqs) and not stale:evidence_state="PARTIAL_SOURCE_LINKED"
     if f["state"]=="IMPLEMENTED" and (not has_version or len(done)<len(reqs) or blocked):evidence_state="REVIEW_REQUIRED"
     active_versions=[x for x in links if x["kind"]=="VERSION" and not x["historical"]]
+    all_current=bool(active_versions) and all(x["current"] for x in active_versions)
+    delivery=delivery_axes(active_versions if all_current and not stale and not blocked and len(done)==len(reqs) else [])
+    lifecycle=f["state"]
+    if lifecycle not in {"REJECTED","MERGED","DEFERRED"}:
+        if stale or (f["state"]=="IMPLEMENTED" and evidence_state!="SOURCE_LINKED"):lifecycle="REVIEW_REQUIRED"
+        elif delivery["acceptance"]=="CUSTOMER_ACCEPTED":lifecycle="CUSTOMER_ACCEPTED"
+        elif delivery["deployment"]=="DEPLOYED":lifecycle="DEPLOYED"
+        elif delivery["implementation"]=="IMPLEMENTED" and f["state"]=="IMPLEMENTED":lifecycle="IMPLEMENTED"
+        elif has_version:lifecycle="SOURCE_LINKED" if evidence_state=="SOURCE_LINKED" else "PARTIAL_SOURCE_LINKED"
     linked_versions_verified=bool(active_versions and all(x["current"] and x["axes"]["verification"]=="VERIFIED" for x in active_versions))
-    return {"feature_id":fid,"state":f["state"],"evidence_state":evidence_state,"requirements":reqs,
+    return {"feature_id":fid,"state":f["state"],"lifecycle":lifecycle,"delivery":delivery,"evidence_state":evidence_state,"requirements":reqs,
             "linked_versions_verified":linked_versions_verified,
             "linked_version_deployment":[{"version_id":x["target_id"],"deployment":x["axes"]["deployment"],"activation":x["axes"]["activation"],"acceptance":x["axes"]["acceptance"]} for x in active_versions],
             "requirements_total":len(reqs),"requirements_source_linked":len(done),"requirements_verified":len(verified),
@@ -225,7 +245,17 @@ def listing(s,rid,state=None,query="",limit=50,offset=0,category=None):
         matches={r["id"] for r in candidates(s.conn,rid,query,len(ids))}
         from .localized_metadata import present,normal
         q=normal(query)
-        ids=[i for i in ids if i in matches or q in normal(json.dumps(present(s,rid,"feature",i),ensure_ascii=False))]
+        def semantic_values(i):
+            localized=present(s,rid,"feature",i)
+            def strings(v):
+                if isinstance(v,str):yield v
+                elif isinstance(v,list):
+                    for x in v:yield from strings(x)
+                elif isinstance(v,dict):
+                    for k,x in v.items():
+                        if k in {"title","description","tags","aliases"} or k in {"en","he","ru"}:yield from strings(x)
+            return " ".join(strings(localized))
+        ids=[i for i in ids if i in matches or q in normal(semantic_values(i))]
     items=[get(s,rid,i) for i in ids[offset:offset+limit]]
     counts={r[0]:r[1] for r in s.conn.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))}
     return {"items":items,"total":len(ids),"counts":counts,"existing_capabilities":s.conn.execute("SELECT count(*) FROM capability WHERE root_id=? AND semantic_state='CONFIRMED'",(rid,)).fetchone()[0],"next_cursor":offset+limit if offset+limit<len(ids) else None}
@@ -240,8 +270,34 @@ def reconcile(s,rid,fid=None,limit=50,offset=0):
     data=listing(s,rid,limit=limit,offset=offset)
     return {"items":[x["implementation"] for x in data["items"]],"next_cursor":data["next_cursor"],"mode":"READ_ONLY_SOURCE_EVIDENCE"}
 def roadmap(s,rid,limit=50,offset=0):
-    data=listing(s,rid,limit=limit,offset=offset)
-    return {**data,"ready":[x["id"] for x in data["items"] if x["state"] in {"IDEA","PLANNING","PLANNED","PARTIAL","IN_DEVELOPMENT"} and not x["implementation"]["blocked_by"]],"mode":"PRIORITY_AND_DEPENDENCY_ORDER","automatic_development":False}
+    """Dependency-first ordering across the project, before pagination."""
+    s.root(rid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset))
+    rows=[dict(r) for r in s.conn.execute("SELECT id,number,state,priority FROM future_feature WHERE root_id=? ORDER BY number LIMIT 10001",(rid,))]
+    truncated=len(rows)>10000;rows=rows[:10000]
+    rank={"P0":0,"P1":1,"P2":2,"P3":3}
+    by_id={r["id"]:r for r in rows}
+    pending={r["id"] for r in rows if r["state"] not in {"REJECTED","MERGED","DEFERRED","IMPLEMENTED"}}
+    deps={fid:set() for fid in pending}
+    for r in s.conn.execute("SELECT d.feature_id,d.depends_on FROM future_feature_dependency d JOIN future_feature f ON f.id=d.feature_id AND f.root_id=?",(rid,)):
+        if r[0] in pending and r[1] in pending:deps[r[0]].add(r[1])
+    def key(fid):return (rank.get(by_id[fid]["priority"],4),by_id[fid]["number"])
+    ordered=[];depth={};remaining=set(pending)
+    while remaining:
+        ready=sorted((fid for fid in remaining if not deps[fid]&remaining),key=key)
+        if not ready:break
+        for fid in ready:depth[fid]=1+max((depth[d] for d in deps[fid]),default=-1)
+        ordered.extend(ready);remaining.difference_update(ready)
+    ordered.extend(sorted(remaining,key=key))
+    # Completed and rejected records stay visible after planned work.
+    ordered.extend(sorted(set(by_id)-pending,key=key))
+    items=[get(s,rid,fid) for fid in ordered[offset:offset+limit]]
+    for item in items:
+        item["roadmap_stage"]=depth.get(item["id"])
+        item["roadmap_state"]="DEPENDENCY_ORDER_UNRESOLVED" if item["id"] in remaining else "BLOCKED" if item["implementation"]["blocked_by"] else "READY" if item["id"] in pending else "HISTORICAL"
+    counts={r[0]:r[1] for r in s.conn.execute("SELECT state,count(*) FROM future_feature WHERE root_id=? GROUP BY state",(rid,))}
+    return {"items":items,"total":len(rows),"counts":counts,"next_cursor":offset+limit if offset+limit<len(ordered) else None,
+        "ready":[x["id"] for x in items if x["roadmap_state"]=="READY"],"truncated":truncated,"unresolved_order_count":len(remaining),
+        "mode":"PRIORITY_AND_DEPENDENCY_ORDER","automatic_development":False}
 def code_candidates(s,rid,query,limit):
     """Local text matches are hints only; no new evidence or implementation claim."""
     q=text(query)
@@ -261,13 +317,16 @@ def suggest(s,rid,query="",limit=10):
     plan=roadmap(s,rid,limit)
     suggestions=[]
     for f in plan["items"]:
-        if f["state"] in {"REJECTED","MERGED"}:continue
+        if f["state"] in {"REJECTED","MERGED","DEFERRED"}:continue
         st=f["implementation"]
         if f["state"]=="IMPLEMENTED" and st["evidence_state"]!="REVIEW_REQUIRED":continue
         suggestions.append({"feature_id":f["id"],"title":f["title"],"priority":f["priority"],"state":f["state"],"open_requirements":[r for r in st["requirements"] if r["implementation"]=="OPEN"],"blockers":st["blocked_by"],"evidence_state":st["evidence_state"],"next_action":"REVIEW_DEPENDENCIES" if st["blocked_by"] else "REVIEW_SOURCE_EVIDENCE"})
     rank={"P0":0,"P1":1,"P2":2,"P3":3}
     suggestions.sort(key=lambda x:(bool(x["blockers"]),rank.get(x["priority"],4),x["feature_id"]))
     return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":plan,"recommendations":suggestions[:limit],"coverage_gaps":gaps["gaps"],"rejected_ideas_are_not_recommended":True,"automatic_development":False,"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
+
+def import_identity(items,source_ref):
+    return hashlib.sha256(js({"items":items,"source_ref":source_ref}).encode("utf-8")).hexdigest()
 
 def import_preview(s,rid,items,source_ref=""):
     s.root(rid)
@@ -284,9 +343,9 @@ def import_preview(s,rid,items,source_ref=""):
         key=normalize(original)
         rows.append({"original":original,"title":title,"priority":priority,"source_ref":ref,"duplicates":candidates(s.conn,rid,original,5),"duplicate_in_document":key in seen})
         seen.add(key)
-    return {"items":rows,"count":len(rows),"automatic_development":False,"execution_authorized":False,"requires_explicit_import":True}
+    return {"items":rows,"count":len(rows),"preview_hash":import_identity(items,source_ref),"automatic_development":False,"execution_authorized":False,"requires_explicit_import":True}
 
-def import_ideas(s,rid,items,source_ref="",actor="external-client"):
+def import_ideas(s,rid,items,source_ref="",actor="external-client",preview_hash=None):
     """Explicit extracted ideas only; duplicate review is preserved per item."""
     if not isinstance(items,list) or not items or len(items)>100:raise ValueError("FEATURE_IMPORT_ITEMS_REQUIRED")
     text(source_ref)
@@ -297,6 +356,7 @@ def import_ideas(s,rid,items,source_ref="",actor="external-client"):
         if item.get("title") is not None:text(item["title"],True,240)
         if item.get("priority","UNSPECIFIED") not in PRIORITIES:raise ValueError("FEATURE_INVALID_PRIORITY")
         text(item.get("source_ref",source_ref))
+    if preview_hash is not None and preview_hash!=import_identity(items,source_ref):raise ValueError("FEATURE_IMPORT_PREVIEW_CHANGED")
     results=[]
     for item in items:
         try:

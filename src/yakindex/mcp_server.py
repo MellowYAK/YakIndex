@@ -59,7 +59,7 @@ def build(access):
     @register()
     def yakindex_feature_image_read(root_id:str,feature_id:str,image_id:str)->dict:return access.call("feature_image_read",root_id,feature_id=feature_id,image_id=image_id)
     @register()
-    def yakindex_feature_import(root_id:str,items:list[dict],source_ref:str="")->dict:return access.call("feature_import",root_id,items=items,source_ref=source_ref)
+    def yakindex_feature_import(root_id:str,items:list[dict],source_ref:str="",preview_hash:str|None=None)->dict:return access.call("feature_import",root_id,items=items,source_ref=source_ref,preview_hash=preview_hash)
     @register()
     def yakindex_feature_import_preview(root_id:str,items:list[dict],source_ref:str="")->dict:return access.call("feature_import_preview",root_id,items=items,source_ref=source_ref)
     @register()

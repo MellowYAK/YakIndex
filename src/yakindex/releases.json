@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a30",
+    "status": "candidate",
+    "added": [
+      "Evidence-derived feature and requirement delivery lifecycle; project-wide dependency-first roadmap; content-bound import preview; requirement and localized semantic search."
+    ],
+    "changed": [
+      "Preserve planning state separately from recorded deployment and acceptance; deferred and rejected ideas are not recommended. Schema 29 retained."
+    ],
+    "fixed": [
+      "Brain roadmap ordering before pagination and structured localized presentation."
+    ]
+  },
+  {
     "version": "0.1.0a29.post1",
     "status": "candidate",
     "added": [

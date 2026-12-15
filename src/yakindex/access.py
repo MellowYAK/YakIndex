@@ -112,7 +112,7 @@ class Access:
                     elif op=="feature_image_read":
                         from .feature_images import read
                         result=read(svc,rid,fid,args["image_id"])
-                    elif op=="feature_import":result=f.import_ideas(svc,rid,args["items"],args.get("source_ref",""),actor)
+                    elif op=="feature_import":result=f.import_ideas(svc,rid,args["items"],args.get("source_ref",""),actor,args.get("preview_hash"))
                     elif op=="feature_import_preview":result=f.import_preview(svc,rid,args["items"],args.get("source_ref",""))
                     elif op=="feature_handoff":
                         if args.get("view")=="project":
