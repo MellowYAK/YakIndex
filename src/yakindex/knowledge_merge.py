@@ -66,8 +66,17 @@ def entry(c,rid,kind,ident,include_images=False):
         v=row(c,"SELECT e.id,e.classification,e.payload,e.actor,e.recorded_at,u.kind,u.syntax_kind,u.name,u.start_line,u.end_line,u.start_col,u.end_col,u.branch_role,u.fingerprint,d.asset_id,d.path,d.sha256,d.parser FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? AND e.id=?",(rid,ident))
     elif kind=="CAPABILITY":
         v=row(c,"SELECT * FROM capability WHERE root_id=? AND id=?",(rid,ident))
-        if v:v["source_links"]=[dict(r) for r in c.execute("SELECT * FROM capability_asset WHERE capability_id=? ORDER BY asset_id",(ident,))]
-    elif kind=="METADATA":v=row(c,"SELECT * FROM localized_metadata_event WHERE root_id=? AND id=?",(rid,ident))
+        if v:
+            v["source_links"]=[dict(r) for r in c.execute("SELECT l.*,a.path FROM capability_asset l JOIN asset a ON a.id=l.asset_id AND a.root_id=? WHERE l.capability_id=? ORDER BY l.asset_id",(rid,ident))]
+            v["component"]=row(c,"SELECT name,responsibility FROM component WHERE root_id=? AND id=?",(rid,v["component_id"]))
+    elif kind=="METADATA":
+        v=row(c,"SELECT * FROM localized_metadata_event WHERE root_id=? AND id=?",(rid,ident))
+        if v:
+            from . import localized_metadata as lm
+            try:
+                ctx,original,basis,_=lm.target(c,rid,v["target_kind"],v["target_id"])
+                v["source_context"]=ctx;v["source_original"]=original;v["source_basis_current"]=basis==v["basis"]
+            except ValueError:v["source_basis_current"]=False
     else:v=row(c,"SELECT * FROM project_record_annotation WHERE root_id=? AND id=?",(rid,ident))
     if not v:raise ValueError("MERGE_RECORD_OUTSIDE_SOURCE")
     if len(enc(v).encode("utf-8"))>2_000_000:raise ValueError("MERGE_RECORD_LIMIT")
@@ -102,13 +111,59 @@ def selections(items):
         if any(type(item.get(flag,False)) is not bool for flag in ("allow_duplicate","include_images")):raise ValueError("MERGE_SELECTION")
         yield {"kind":k,"id":i,"action":action,"target_id":item.get("target_id"),"allow_duplicate":item.get("allow_duplicate",False),"include_images":item.get("include_images",False)}
 
+SAFE_INVENTORY_FIELDS={"description","role","publisher","license","lifecycle","package_manager","system_requirements","known_limitations","tags","dependency_class"}
+
+def inventory_plan(c,rid,v,target):
+    from . import project_inventory as pi
+    if not target:return None
+    source=json.loads(v["data"]);previous=row(c,"SELECT data FROM project_record_annotation WHERE root_id=? AND id=?",(rid,target["id"]))
+    old=json.loads(previous["data"]) if previous else {};new={};conflicts=[]
+    for k in sorted(SAFE_INVENTORY_FIELDS&source.keys()):
+        val=source[k]
+        try:
+            if k=="tags":
+                if not isinstance(val,list) or len(val)>100:continue
+                val=[pi.safe_text(x,500) for x in val]
+            elif k=="dependency_class":
+                if val not in pi.CLASSES:continue
+            else:val=pi.safe_text(val)
+        except ValueError:continue
+        if k=="tags":
+            prior=old.get(k,[])
+            if not isinstance(prior,list):continue
+            val=list(dict.fromkeys(prior+val))[:100]
+        elif k in old and old[k] not in ("",None,val):
+            conflicts.append(k);continue
+        if old.get(k)!=val:new[k]=val
+    return {"additions":new,"preserved_conflicts":conflicts,"previous_digest":digest(old)}
+
+def metadata_plan(c,rid,source_rid,v):
+    from . import localized_metadata as lm
+    if not v.get("source_basis_current") or v["language"] not in lm.LANGS:return None
+    kind=v["target_kind"];ctx=v.get("source_context",{});target=None
+    if kind=="asset":target=target_asset(c,rid,ctx)
+    elif kind=="feature":
+        ident=imported_feature(c,rid,source_rid,v["target_id"])
+        if ident:target={"id":ident}
+    elif kind=="inventory":
+        target=row(c,"SELECT id FROM project_record WHERE root_id=? AND kind=? AND ecosystem=? AND scope=? AND name=? AND state='CURRENT'",(rid,ctx.get("kind"),ctx.get("ecosystem"),ctx.get("scope"),ctx.get("name")))
+    # Capability translation requires a local semantic review, not a name match.
+    if not target:return None
+    try:
+        _,original,basis,_=lm.target(c,rid,kind,target["id"])
+        if original!=v["source_original"]:return None
+        payload=lm.validate_locale(json.loads(v["payload"]))
+        old=row(c,"SELECT id,payload FROM localized_metadata_event WHERE root_id=? AND target_kind=? AND target_id=? AND basis=? AND language=? ORDER BY rowid DESC LIMIT 1",(rid,kind,target["id"],basis,v["language"]))
+        return {"id":target["id"],"kind":kind,"basis":basis,"language":v["language"],"payload":payload,"existing_id":old["id"] if old else None,"existing_matches":bool(old and json.loads(old["payload"])==payload)}
+    except (ValueError,TypeError,KeyError):return None
+
 def plan(s,rid,sc,source_hash,source_rid,items):
     s.root(rid);c=s.conn
     sr=row(sc,"SELECT r.id,p.name,p.repo_identity FROM root r JOIN project p ON p.id=r.project_id WHERE r.id=?",(source_rid,))
     if not sr:raise ValueError("MERGE_SOURCE_SCOPE")
     dr=row(c,"SELECT r.id,p.name,p.repo_identity FROM root r JOIN project p ON p.id=r.project_id WHERE r.id=?",(rid,))
     generation=c.execute("SELECT max(revision) FROM generation WHERE root_id=?",(rid,)).fetchone()[0]
-    selected=list(selections(items));records=[];image_bytes=0;payload_bytes=0
+    selected=list(selections(items));records=[];image_bytes=0;payload_bytes=0;selected_features=[]
     feature_rows=[dict(r) for r in c.execute("SELECT id,title,original,revision,state FROM future_feature WHERE root_id=? ORDER BY id LIMIT 10001",(rid,))] if any(i["kind"]=="FEATURE" for i in selected) else []
     if len(feature_rows)>10000:raise ValueError("MERGE_TARGET_FEATURE_LIMIT")
     for item in selected:
@@ -129,6 +184,9 @@ def plan(s,rid,sc,source_hash,source_rid,items):
                 if not target:detail["state"]="CONFLICT_TARGET_REQUIRED"
                 else:detail["target"]={x:target[x] for x in ("id","title","revision")}
             elif dup and not item["allow_duplicate"]:detail["state"]="CONFLICT_DUPLICATE"
+            elif not item["allow_duplicate"] and any(ff.normalize(v["original"])==x[0] or ff.normalize(v["title"])==x[1] for x in selected_features):
+                detail["state"]="CONFLICT_DUPLICATE"
+            if item["action"]=="CREATE":selected_features.append((ff.normalize(v["original"]),ff.normalize(v["title"])))
             image_bytes+=sum(x["size"] for x in v["images"])
         elif k in {"CATALOG","DEEP_REVIEW"}:
             a=target_asset(c,rid,v,item["target_id"]);detail["asset"]=a
@@ -138,7 +196,12 @@ def plan(s,rid,sc,source_hash,source_rid,items):
             matches=c.execute("SELECT id,name,semantic_state FROM capability WHERE root_id=? AND name=? ORDER BY id LIMIT 2",(rid,v["name"])).fetchall()
             detail["target"]=dict(matches[0]) if len(matches)==1 else None;detail["state"]="REVIEW_REQUIRED"
         elif k=="INVENTORY":
-            detail["target"]=row(c,"SELECT id,name,fingerprint FROM project_record WHERE root_id=? AND kind=? AND ecosystem=? AND scope=? AND name=?",(rid,v["kind"],v["ecosystem"],v["scope"],v["name"]));detail["state"]="REVIEW_REQUIRED"
+            detail["target"]=row(c,"SELECT id,name,fingerprint FROM project_record WHERE root_id=? AND kind=? AND ecosystem=? AND scope=? AND name=? AND state='CURRENT'",(rid,v["kind"],v["ecosystem"],v["scope"],v["name"]))
+            detail["inventory_merge"]=inventory_plan(c,rid,v,detail["target"])
+            detail["state"]="READY" if detail["inventory_merge"] and detail["inventory_merge"]["additions"] else "REVIEW_REQUIRED"
+        elif k=="METADATA":
+            detail["target"]=metadata_plan(c,rid,source_rid,v)
+            detail["state"]="READY" if detail["target"] and (not detail["target"]["existing_id"] or detail["target"]["existing_matches"]) else "REVIEW_REQUIRED"
         else:detail["state"]="REVIEW_REQUIRED"
         detail["label"]=v.get("title") or v.get("path") or v.get("name") or v.get("target_kind") or i
         records.append((detail,v))
@@ -210,6 +273,32 @@ def cyclic(c,source,target):
 
 
 
+def put_inventory(c,rid,v,detail):
+    from . import project_inventory as pi
+    target=detail.get("target");plan=detail.get("inventory_merge")
+    if not target or not plan or not plan["additions"]:return None,"REVIEW_REQUIRED"
+    old=row(c,"SELECT data FROM project_record_annotation WHERE root_id=? AND id=?",(rid,target["id"]))
+    previous=json.loads(old["data"]) if old else {}
+    if digest(previous)!=plan["previous_digest"]:raise ValueError("MERGE_PLAN_CHANGED")
+    merged={**previous,**plan["additions"],"assertion":"AGENT_RECORDED_NOT_RUNTIME_VERIFIED"}
+    c.execute("INSERT INTO project_record_annotation VALUES(?,?,?,?,?,?,?) ON CONFLICT(root_id,id) DO UPDATE SET data=excluded.data",(rid,target["id"],v["kind"],v["ecosystem"],v["scope"],v["name"],pi.canon(merged)))
+    return target["id"],"INVENTORY_METADATA_MERGED"
+
+def put_metadata(c,rid,v,detail,actor):
+    target=detail.get("target")
+    if not target or detail["state"]!="READY":return None,"REVIEW_REQUIRED"
+    from . import localized_metadata as lm
+    _,_,basis,_=lm.target(c,rid,target["kind"],target["id"])
+    if basis!=target["basis"]:raise ValueError("MERGE_PLAN_CHANGED")
+    existing=row(c,"SELECT id,payload FROM localized_metadata_event WHERE root_id=? AND target_kind=? AND target_id=? AND basis=? AND language=? ORDER BY rowid DESC LIMIT 1",(rid,target["kind"],target["id"],basis,target["language"]))
+    if existing:
+        if json.loads(existing["payload"])==target["payload"]:return existing["id"],"METADATA_ALREADY_PRESENT"
+        return None,"REVIEW_REQUIRED"
+    if target["existing_id"]:raise ValueError("MERGE_PLAN_CHANGED")
+    ident=uid()
+    c.execute("INSERT INTO localized_metadata_event VALUES(?,?,?,?,?,?,?,?,?)",(ident,rid,target["kind"],target["id"],basis,target["language"],lm.encode(target["payload"]),actor,now()))
+    return ident,"METADATA_IMPORTED"
+
 def apply(s,rid,path,source_root_id,items,confirmation):
     if not isinstance(confirmation,str) or len(confirmation)!=64:raise ValueError("MERGE_CONFIRMATION")
     c=s.conn;actor="owner-knowledge-import"
@@ -219,7 +308,7 @@ def apply(s,rid,path,source_root_id,items,confirmation):
             result,records=plan(s,rid,sc,h,source_root_id,items)
             if result["confirmation"]!=confirmation:raise ValueError("MERGE_PLAN_CHANGED")
             if result["conflicts"]:raise ValueError("MERGE_CONFLICTS")
-            out=[];features={}
+            out=[];features={};inventory_changed=False
             for detail,v in records:
                 item=detail["selection"];k=item["kind"];ident=item["id"]
                 if detail["prior"]:
@@ -231,19 +320,30 @@ def apply(s,rid,path,source_root_id,items,confirmation):
                     target,state=put_feature(c,rid,v,detail,h,source_root_id,actor);features[ident]=target
                     copy_images(c,sc,rid,target,v)
                 elif k=="CATALOG":target,state=put_catalog(c,rid,v,detail,actor,result["target_generation"] or 0)
+                elif k=="INVENTORY":
+                    target,state=put_inventory(c,rid,v,detail);inventory_changed|=state=="INVENTORY_METADATA_MERGED"
+                elif k=="METADATA":target,state=put_metadata(c,rid,v,detail,actor)
                 event=uid()
                 c.execute("INSERT INTO knowledge_import_event VALUES(?,?,?,?,?,?,?,?,?,?,?)",(event,rid,h,source_root_id,k,ident,detail["payload_sha256"],enc(v),target,state,now()))
                 out.append({"id":event,"kind":k,"source_id":ident,"target_id":target,"state":state})
             links=[];unresolved=[]
             for detail,v in records:
-                if detail["selection"]["kind"]!="FEATURE" or detail["prior"]:continue
-                target=features[v["id"]]
+                if detail["selection"]["kind"]!="FEATURE":continue
+                target=features.get(v["id"])
+                if not target:continue
                 for dep in v["dependencies"]:
                     dest=features.get(dep) or imported_feature(c,rid,source_root_id,dep)
                     if not dest or not c.execute("SELECT 1 FROM future_feature WHERE root_id=? AND id=?",(rid,dest)).fetchone() or cyclic(c,target,dest):
                         unresolved.append({"source_id":v["id"],"depends_on":dep,"reason":"TARGET_MISSING_OR_CYCLE"});continue
-                    c.execute("INSERT OR IGNORE INTO future_feature_dependency VALUES(?,?)",(target,dest))
-                    links.append({"feature_id":target,"depends_on":dest})
+                    inserted=c.execute("INSERT OR IGNORE INTO future_feature_dependency VALUES(?,?)",(target,dest)).rowcount
+                    if inserted:
+                        current=ff.row(c,rid,target);rev=current["revision"]+1
+                        c.execute("UPDATE future_feature SET revision=?,updated_at=? WHERE root_id=? AND id=?",(rev,now(),rid,target))
+                        ff.event(c,rid,target,"KNOWLEDGE_IMPORTED_DEPENDENCY",actor,rev,{"depends_on":dest,"source_root_id":source_root_id,"source_feature":v["id"],"source_dependency":dep})
+                        links.append({"feature_id":target,"depends_on":dest})
+            if inventory_changed:
+                from . import project_inventory as pi
+                pi.merge(s,rid,result["target_generation"] or 0)
             if backup.file_hash(db)!=h:raise ValueError("MERGE_SOURCE_CHANGED")
             c.commit()
             return {"state":"KNOWLEDGE_MERGED","items":out,"dependency_links":links,"unresolved_dependencies":unresolved,"automatic_activation":False,"runtime_verification":"NOT_INFERRED"}

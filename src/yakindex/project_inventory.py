@@ -17,7 +17,7 @@ from collections import defaultdict,Counter
 from .workspace import now
 from .graph import _checked_bytes
 
-PARSER = 4
+PARSER = 5
 MAX_INPUT = 8 * 1024 * 1024
 MAX_FACTS = 20000
 SCHEMA = (
@@ -367,11 +367,15 @@ def runtime_inputs(root,scopes):
                     if raw is None:continue
                     def parse_meta(raw,scope=scope,site=site):
                         msg=BytesHeaderParser().parsebytes(raw);name=msg.get("Name");v=version(msg.get("Version"))
-                        names=[]
-                        for x in msg.get_all("Requires-Dist",[]):
-                            m=re.match(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)",x)
-                            if m:names.append(normalized(m[1],"python"))
-                        r=fact("dependency","python",scope,name,installed_version=v,location=str(site.relative_to(root)),observation="dist_info",depends_on=sorted(set(names))[:500])
+                        from packaging.requirements import Requirement,InvalidRequirement
+                        names=[];requires=[];unresolved=0
+                        for x in msg.get_all("Requires-Dist",[])[:1000]:
+                            try:
+                                req=Requirement(x)
+                                target=normalized(req.name,"python");names.append(target)
+                                requires.append({"name":target,"constraint":constraint(str(req.specifier)) if req.specifier else None,"conditional":req.marker is not None,"external_reference":bool(req.url),"optional_extras":bool(req.extras)})
+                            except (InvalidRequirement,ValueError):unresolved+=1
+                        r=fact("dependency","python",scope,name,installed_version=v,location=str(site.relative_to(root)),observation="dist_info",depends_on=sorted(set(names))[:500],requires=requires[:500],requirement_gaps=unresolved+max(0,len(requires)-500))
                         return ([r] if r else []),([] if r and v else ["package_metadata_incomplete"])
                     yield file,raw,parse_meta
         for name in sorted(npm_names)[:MAX_FACTS]:
@@ -381,7 +385,13 @@ def runtime_inputs(root,scopes):
                 try:
                     d=json.loads(raw);v=version(d.get("version"))
                     if d.get("name")!=name:return [],["npm_metadata_name_mismatch"]
-                    return [fact("dependency","npm",scope,name,installed_version=v,location=str(file.parent.relative_to(root)),observation="package_metadata")],[] if v else ["npm_version_unobserved"]
+                    reqs=[]
+                    for group,conditional in (("dependencies",False),("peerDependencies",True),("optionalDependencies",True)):
+                        for target,spec in (d.get(group) or {}).items():
+                            if valid_name(target):
+                                clean=constraint(spec)
+                                reqs.append({"name":normalized(target,"npm"),"constraint":clean,"conditional":conditional,"external_reference":bool(spec and not clean),"optional_extras":False})
+                    return [fact("dependency","npm",scope,name,installed_version=v,location=str(file.parent.relative_to(root)),observation="package_metadata",requires=reqs[:500],depends_on=sorted({r["name"] for r in reqs})[:500],requirement_gaps=max(0,len(reqs)-500))],[] if v else ["npm_version_unobserved"]
                 except (ValueError,AttributeError):return [],["npm_metadata_invalid"]
             yield file,raw,parse_npm
 
@@ -559,6 +569,30 @@ def manifest(s,rid,limit=500,include_usage=True,scope=None,target_os=None,offset
                     contexts.append({"location":loc,"required":rq,"locked":lk,"installed":iv,"assessment":dependency_evidence.assessments(r["ecosystem"],rq,lk,iv,False,r["kind"])})
             assessed["contexts"]=contexts
             assessed["contexts_truncated"]=len(locations)>100
+        # Compare installed package requirements against observed dependency
+        # versions in the same indexed scope. Do not infer runtime resolution.
+        transitive=[];seen_requirements=set();transitive_gaps=0
+        for observation in obs:
+            transitive_gaps+=int(observation.get("requirement_gaps",0))
+            for req in observation.get("requires",[]):
+                key=(req["name"],req.get("constraint"),bool(req.get("conditional")),bool(req.get("external_reference")),observation.get("location"))
+                if key in seen_requirements:continue
+                seen_requirements.add(key)
+                target=by_id.get(lookup.get((r["ecosystem"],r["scope"],req["name"])))
+                target_obs=[x["data"] for x in target["observations"]] if target else []
+                if r["ecosystem"]=="python" and observation.get("location"):
+                    target_obs=[x for x in target_obs if x.get("location")==observation["location"]]
+                target_versions=sorted({x["installed_version"] for x in target_obs if x.get("installed_version")})
+                if req.get("conditional") or req.get("external_reference") or req.get("optional_extras"):
+                    state="CONDITIONAL_OR_EXTERNAL_REQUIREMENT"
+                elif not target_versions:state="NOT_OBSERVED"
+                elif req.get("constraint"):
+                    state=dependency_evidence.assessments(r["ecosystem"],[req["constraint"]],[],target_versions,len(target_versions)>1)["installed_constraints"]
+                else:state="VERSION_OBSERVED_NO_CONSTRAINT"
+                if len(transitive)<500:transitive.append({"name":req["name"],"required":req.get("constraint"),"installed":target_versions,"record_id":target["id"] if target else None,"state":state,"location":observation.get("location"),"runtime_verification":"NOT_RUN"})
+                else:transitive_gaps+=1
+        assessed["transitive_requirements"]=transitive
+        assessed["transitive_gaps"]=transitive_gaps
         lock_state=assessed["lock_comparison"]
         npm_exact={v for v in required if r["ecosystem"]=="npm" and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?",v)}
         if conditional or len(installed)>1 or len(locked)>1:state="MULTIPLE_VERSION_CONTEXTS" if installed else "NOT_OBSERVED"

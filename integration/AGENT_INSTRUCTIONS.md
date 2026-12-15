@@ -143,3 +143,13 @@ Project handoff supports summary_only and known_sections from the last fetched s
 - Schema 30. No live project indexing or customer acceptance is implied by installation.
 
 Use language_coverage, symbol_relocations and knowledge_import_history for scoped reads. Selective merge is an owner operation through Settings or CLI; preview and explicit selection precede apply. Never infer complete semantics, runtime compatibility or confirmation from candidates.
+
+## 0.1.0a37 - Universal intelligence continuation
+
+- Source-bound lexical and structural facts with compiler-derived Python symbol bindings, named grammar-node coverage, and scoped API/MCP and UI access.
+- Body-only and edited-signature relocation candidate passes, including moves where addition precedes removal.
+- Transitive constraint evidence from installed package metadata in the same indexed environment/scope.
+- Transactional additive inventory metadata and exact-basis localized metadata transfer, duplicate prevention, conflict preservation and dependency audit.
+- Existing schema 30 retained. Source and runtime evidence remain distinct. No automatic execution of project code or foreign review confirmation.
+
+Use semantic_facts with asset ID, current hash and optional source line range. Imported inventory descriptions and translations never replace conflicting local values. Reimporting previously selected features can reconcile previously unavailable prerequisite links.

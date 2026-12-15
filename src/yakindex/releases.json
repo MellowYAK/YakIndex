@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.1.0a37",
+    "status": "candidate",
+    "added": [
+      "Hash-bound lexical and structural semantic facts, Python compiler symbol bindings and scoped fact pagination.",
+      "Cross-file relocation candidates with changed signatures and bodies.",
+      "Installed Python/npm transitive dependency constraint evidence.",
+      "Additive inventory knowledge merge and exact-basis localized metadata transfer."
+    ],
+    "fixed": [
+      "Import deduplication, metadata conflict preservation and dependency audit provenance."
+    ],
+    "changed": [
+      "Schema 30 retained; static observations remain distinct from runtime verification."
+    ]
+  },
+  {
     "version": "0.1.0a36",
     "status": "candidate",
     "added": [

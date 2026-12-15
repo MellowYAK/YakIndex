@@ -1,3 +1,11 @@
+## 0.1.0a37 - Universal intelligence continuation
+
+- Source-bound lexical and structural facts with compiler-derived Python symbol bindings, named grammar-node coverage, and scoped API/MCP and UI access.
+- Body-only and edited-signature relocation candidate passes, including moves where addition precedes removal.
+- Transitive constraint evidence from installed package metadata in the same indexed environment/scope.
+- Transactional additive inventory metadata and exact-basis localized metadata transfer, duplicate prevention, conflict preservation and dependency audit.
+- Existing schema 30 retained. Source and runtime evidence remain distinct. No automatic execution of project code or foreign review confirmation.
+
 ## 0.1.0a36 ? Universal intelligence expansion
 
 - Expanded offline grammar catalog with partial recovery and explicit unsupported cases.

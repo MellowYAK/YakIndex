@@ -7,6 +7,7 @@ MAX_ASSETS=2500
 MAX_SYMBOLS=50000
 MAX_REPARSE=120
 MAX_SIMILAR_PAIRS=20000
+MAX_BODY_PAIRS=20000
 
 def coverage(s,rid):
     s.root(rid);out={};unknown=Counter()
@@ -71,10 +72,25 @@ def listing(s,rid,revision=None,window=1,limit=100,offset=0):
         if len(aa)==len(bb)==1:
             i,j=aa[0],bb[0]
             a,b=removed[i],added[j]
-            if a["revision"]<=b["revision"]:
-                pairs.append(match(a,b,"UNIQUE_CHANGED_SYMBOL_SIGNATURE_BODY",1.0));used_old.add(i);used_new.add(j)
+            pairs.append(match(a,b,"UNIQUE_CHANGED_SYMBOL_SIGNATURE_BODY",1.0));used_old.add(i);used_new.add(j)
         else:
             ambiguity.append({"evidence":"DUPLICATE_SIGNATURE_BODY","old_count":len(aa),"new_count":len(bb),"old":[{k:removed[i][k] for k in ("path","name","revision")} for i in aa[:8]],"new":[{k:added[j][k] for k in ("path","name","revision")} for j in bb[:8]]})
+            used_old.update(aa);used_new.update(bb)
+    # Signature changes are common during moves. Exact nontrivial body
+    # identity is a second independent matching axis, not a proof.
+    bodies_old=defaultdict(list);bodies_new=defaultdict(list)
+    for items,used,groups in ((removed,used_old,bodies_old),(added,used_new,bodies_new)):
+        for i,x in enumerate(items):
+            v=x["symbol"];body=v.get("body_fingerprint")
+            if i not in used and body and v.get("body_size",0)>=12:
+                groups[(x["parser"],v["kind"],body)].append(i)
+    for k in sorted(bodies_old.keys()&bodies_new.keys()):
+        aa,bb=bodies_old[k],bodies_new[k]
+        if len(aa)==len(bb)==1:
+            i,j=aa[0],bb[0]
+            pairs.append(match(removed[i],added[j],"UNIQUE_BODY_SIGNATURE_CHANGED",1.0));used_old.add(i);used_new.add(j)
+        else:
+            ambiguity.append({"evidence":"DUPLICATE_BODY","old_count":len(aa),"new_count":len(bb),"old":[{k:removed[i][k] for k in ("path","name","revision")} for i in aa[:8]],"new":[{k:added[j][k] for k in ("path","name","revision")} for j in bb[:8]]})
             used_old.update(aa);used_new.update(bb)
     # Edited relocation candidates: block on the name-free signature and require
     # reciprocal unique best matches with a margin. Never a semantic proof.
@@ -93,7 +109,6 @@ def listing(s,rid,revision=None,window=1,limit=100,offset=0):
         for j in groups.get(k,[]):
             if examined>=MAX_SIMILAR_PAIRS:truncated=True;break
             examined+=1;b=added[j]
-            if a["revision"]>b["revision"]:continue
             sb=set(b["symbol"]["shape_features"]);ratio=min(a["symbol"]["body_size"],b["symbol"]["body_size"])/max(a["symbol"]["body_size"],b["symbol"]["body_size"])
             sim=len(sa&sb)/len(sa|sb)
             if sim>=.72 and ratio>=.65:
@@ -106,10 +121,41 @@ def listing(s,rid,revision=None,window=1,limit=100,offset=0):
         if not x:continue
         score,j=x;y=best(reverse[j])
         if y and y[1]==i:
-            pairs.append(match(removed[i],added[j],"RECIPROCAL_STRUCTURAL_SIMILARITY",score))
+            pairs.append(match(removed[i],added[j],"RECIPROCAL_STRUCTURAL_SIMILARITY",score));used_old.add(i);used_new.add(j)
+    # Match edited bodies AND changed signatures via rare shared shape
+    # shingles. Reciprocal uniqueness and stricter thresholds avoid broad
+    # all-to-all comparisons. An exhausted budget is reported explicitly.
+    buckets=defaultdict(list)
+    for j,b in enumerate(added):
+        v=b["symbol"]
+        if j in used_new or v.get("body_size",0)<24:continue
+        for sh in v.get("shape_features",[]):
+            buckets[(b["parser"],v["kind"],sh)].append(j)
+    scores=defaultdict(list);reverse=defaultdict(list);examined=0
+    for i,a in enumerate(removed):
+        v=a["symbol"];sa=set(v.get("shape_features",[]))
+        if i in used_old or v.get("body_size",0)<24 or not sa:continue
+        votes=Counter()
+        for sh in sorted(sa):
+            js=buckets.get((a["parser"],v["kind"],sh),[])
+            if len(js)<=32:votes.update(js)
+        for j,n in sorted(votes.items(),key=lambda x:(-x[1],x[0]))[:64]:
+            if examined>=MAX_BODY_PAIRS:truncated=True;break
+            if n<4:continue
+            examined+=1;b=added[j];w=b["symbol"];sb=set(w["shape_features"])
+            ratio=min(v["body_size"],w["body_size"])/max(v["body_size"],w["body_size"])
+            sim=len(sa&sb)/len(sa|sb)
+            if sim>=.85 and ratio>=.8:
+                score=round(sim*ratio,4);scores[i].append((score,j));reverse[j].append((score,i))
+    for i,values in scores.items():
+        x=best(values)
+        if not x:continue
+        score,j=x;y=best(reverse[j])
+        if y and y[1]==i:
+            pairs.append(match(removed[i],added[j],"RECIPROCAL_BODY_AND_SIGNATURE_CHANGE",score));used_old.add(i);used_new.add(j)
     # Do not disclose internal token sketches in each returned endpoint.
     for pair in pairs:
         for side in ("old","new"):
             v=pair[side]["symbol"];pair[side]["symbol"]={k:v.get(k) for k in ("kind","start","end","signature","fingerprint","body_fingerprint")}
     pairs.sort(key=lambda p:(p["old"]["revision"],p["old"]["path"],p["old"]["name"],p["new"]["path"],p["new"]["name"]))
-    return {"revision":revision,"from_revision":low,"items":pairs[offset:offset+limit],"total":len(pairs),"next_cursor":offset+limit if offset+limit<len(pairs) else None,"ambiguous_groups":ambiguity[:100],"ambiguous_group_count":len(ambiguity),"unknown_reasons":dict(unknown),"truncated":truncated or bool(unknown.get("HISTORICAL_REPARSE_LIMIT")),"comparison_scope":"CHANGED_ASSETS_IN_REVISION_WINDOW","examined_assets":min(len(history),MAX_ASSETS),"historical_reparsed":reparsed,"runtime_verification":"NOT_RUN","automatic_review_transfer":False,"coverage":coverage(s,rid)}
+    return {"revision":revision,"from_revision":low,"items":pairs[offset:offset+limit],"total":len(pairs),"next_cursor":offset+limit if offset+limit<len(pairs) else None,"ambiguous_groups":ambiguity[:100],"ambiguous_group_count":len(ambiguity),"unknown_reasons":dict(unknown),"truncated":truncated or bool(unknown.get("HISTORICAL_REPARSE_LIMIT")),"comparison_scope":"CHANGED_ASSETS_IN_REVISION_WINDOW","examined_assets":min(len(history),MAX_ASSETS),"historical_reparsed":reparsed,"runtime_verification":"NOT_RUN","automatic_review_transfer":False,"unmatched_removed":len(removed)-len(used_old),"unmatched_added":len(added)-len(used_new),"coverage":coverage(s,rid)}

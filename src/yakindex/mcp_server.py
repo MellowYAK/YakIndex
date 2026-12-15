@@ -170,6 +170,10 @@ def build(access):
         return access.call("review_unit_prior",root_id,unit_id=unit_id)
 
     @register()
+    def yakindex_semantic_facts(root_id:str,asset_id:str,sha256:str,limit:int=100,offset:int=0,kind:str|None=None,start_line:int|None=None,end_line:int|None=None)->dict:
+        """Hash-bound static lexical, declaration, reference and control facts."""
+        return access.call("semantic_facts",root_id,asset_id=asset_id,sha256=sha256,limit=limit,offset=offset,kind=kind,start_line=start_line,end_line=end_line)
+    @register()
     def yakindex_symbol_relocations(root_id:str,revision:int|None=None,window:int=1,limit:int=100,offset:int=0)->dict:
         """Project-wide retained-source relocation candidates, not confirmed moves."""
         return access.call("symbol_relocations",root_id,revision=revision,window=window,limit=limit,offset=offset)

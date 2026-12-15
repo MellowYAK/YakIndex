@@ -13,7 +13,7 @@ SCHEMA=(
     "CREATE TABLE deep_review_event(id TEXT PRIMARY KEY,unit_id TEXT NOT NULL REFERENCES deep_unit(id),classification TEXT NOT NULL,payload TEXT NOT NULL,actor TEXT NOT NULL,recorded_at TEXT NOT NULL)",
     "CREATE INDEX deep_review_unit ON deep_review_event(unit_id)",
 )
-ENGINE="deep-syntax-v3"
+ENGINE="deep-syntax-v4"
 def bounded_setting(name,default,minimum,maximum):
     try:return min(maximum,max(minimum,int(os.environ.get(name,default))))
     except (TypeError,ValueError):return default
@@ -141,7 +141,7 @@ def build(data,path,snapshot):
         decision=decision or logical or typ in {"conditional_expression","conditional_operator","switch_section","match_arm"}
         func=func or typ in {"arrow_function","anonymous_function","lambda_expression","function_expression","defun","defmacro","defmethod","subprogram_body","procedure_body"}
         p=parent;name=""
-        if func or decision or decl or n.named_child_count or typ.endswith("_statement") or typ in syntax_delta.CALLS or typ in syntax_delta.IMPORTS:
+        if n.is_named:
             kind="FUNCTION" if func else "CLASS" if decl and words&{"class","struct","interface","trait","enum","namespace","module","object","record","contract","service","protocol","actor"} else "DECISION" if decision else "IMPORT" if typ in syntax_delta.IMPORTS else "CALL" if typ in syntax_delta.CALLS else "SYNTAX"
             if func or decl:
                 target=n.child_by_field_name("name") or n.child_by_field_name("declarator")
