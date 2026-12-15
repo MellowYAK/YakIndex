@@ -1,5 +1,5 @@
 """Incremental exhaustive syntax inventory and explicit per-unit semantic review."""
-import ast,hashlib,json
+import ast,hashlib,json,os,unicodedata
 from collections import Counter
 from pathlib import Path
 from . import recovery,syntax_delta,semantic_delta
@@ -13,14 +13,19 @@ SCHEMA=(
     "CREATE TABLE deep_review_event(id TEXT PRIMARY KEY,unit_id TEXT NOT NULL REFERENCES deep_unit(id),classification TEXT NOT NULL,payload TEXT NOT NULL,actor TEXT NOT NULL,recorded_at TEXT NOT NULL)",
     "CREATE INDEX deep_review_unit ON deep_review_event(unit_id)",
 )
-ENGINE="deep-syntax-v1"
-MAX_BYTES=2_000_000
-MAX_UNITS=100_000
+ENGINE="deep-syntax-v2"
+def bounded_setting(name,default,minimum,maximum):
+    try:return min(maximum,max(minimum,int(os.environ.get(name,default))))
+    except (TypeError,ValueError):return default
+MAX_BYTES=bounded_setting("YAKINDEX_DEEP_MAX_BYTES",2_000_000,64_000,16_000_000)
+MAX_UNITS=bounded_setting("YAKINDEX_DEEP_MAX_UNITS",100_000,1000,500_000)
+MAX_NODES=bounded_setting("YAKINDEX_DEEP_MAX_NODES",250_000,1000,1_000_000)
+MAX_DEPTH=bounded_setting("YAKINDEX_DEEP_MAX_DEPTH",200,40,300)
 LANGS={"en","he","ru"}
 CLASSIFICATIONS={"CAPABILITY","SUPPORT","TEST","NO_PRODUCT_CAPABILITY","UNCERTAIN"}
 def encode(v):return json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(",",":"))
 def digest(v):return hashlib.sha256(encode(v).encode("utf-8")).hexdigest()
-def parser_id(path):return ENGINE+":"+(semantic_delta.parser_for(path) or "manual")
+def parser_id(path):return f"{ENGINE}:{MAX_BYTES}:{MAX_UNITS}:{MAX_NODES}:{MAX_DEPTH}:"+(semantic_delta.parser_for(path) or "manual")
 def build(data,path,snapshot):
     lines=data.splitlines(keepends=True);line_count=max(1,len(lines));units=[];visited=0
     def add(kind,syntax,name,start,end,col=0,endcol=0,parent=None,role="",fp=None):
@@ -31,7 +36,9 @@ def build(data,path,snapshot):
         return ident
     def manual(reason):
         units.clear();p=add("MODULE","manual",Path(path).name,1,line_count)
-        for start in range(1,line_count+1,100):add("MANUAL_RANGE","source_range","",start,min(line_count,start+99),parent=p)
+        # Bound the inventory without silently dropping the rest of the file.
+        stride=max(100,(line_count+MAX_UNITS-2)//(MAX_UNITS-1))
+        for start in range(1,line_count+1,stride):add("MANUAL_RANGE","source_range","",start,min(line_count,start+stride-1),parent=p)
         return "UNKNOWN",reason,units
     try:data.decode("utf-8-sig",errors="strict")
     except UnicodeError:return manual("SOURCE_ENCODING_UNSUPPORTED")
@@ -39,7 +46,7 @@ def build(data,path,snapshot):
     def guard(depth):
         nonlocal visited
         visited+=1
-        if visited>250000 or depth>200:raise OverflowError
+        if visited>MAX_NODES or depth>MAX_DEPTH:raise OverflowError
     if semantic_delta.parser_for(path)==semantic_delta.PARSER:
         try:tree=ast.parse(data)
         except (SyntaxError,ValueError,UnicodeError,RecursionError):return manual("PARSER_FAILED")
@@ -52,11 +59,11 @@ def build(data,path,snapshot):
             return add("BRANCH",type(n).__name__,"",a,b,x,y,parent,role,digest([role,[ast.dump(ch,include_attributes=False) for ch in children]]))
         def visit(n,parent,scope=(),depth=0):
             guard(depth);cls=type(n).__name__;p=parent
-            decision=isinstance(n,(ast.If,ast.For,ast.AsyncFor,ast.While,ast.Try,ast.TryStar,ast.Match,ast.IfExp,ast.BoolOp,ast.comprehension,ast.With,ast.AsyncWith))
+            decision=isinstance(n,(ast.If,ast.For,ast.AsyncFor,ast.While,ast.Try,ast.TryStar,ast.Match,ast.IfExp,ast.BoolOp,ast.comprehension,ast.With,ast.AsyncWith,ast.Assert))
             if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.Lambda,ast.ClassDef)):
                 scope=(*scope,getattr(n,"name","<lambda>"))
                 p=add("CLASS" if isinstance(n,ast.ClassDef) else "FUNCTION",cls,".".join(scope),*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
-            elif decision or isinstance(n,(ast.stmt,ast.Call)):
+            elif decision or isinstance(n,(ast.stmt,ast.Call,ast.Await,ast.Yield,ast.YieldFrom)):
                 kind="DECISION" if decision else "IMPORT" if isinstance(n,(ast.Import,ast.ImportFrom)) else "CALL" if isinstance(n,ast.Call) else "STATEMENT"
                 p=add(kind,cls,"",*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
             def walk(ch,x=p):visit(ch,x,scope,depth+1)
@@ -96,10 +103,17 @@ def build(data,path,snapshot):
                     if i<len(n.values)-1:arm(ch,"SHORT_CIRCUIT_EXIT",[],p)
                 return
             if isinstance(n,ast.comprehension):
-                block("LOOP_BODY",[n.iter],n.iter);walk(n.target)
+                block("LOOP_BODY",[n.iter],n.iter);walk(n.target);arm(n.iter,"LOOP_ZERO_ITERATIONS",[],p);arm(n.iter,"LOOP_EXIT",[],p)
                 for ch in n.ifs:
                     block("FILTER_TRUE",[ch],ch);arm(ch,"FILTER_FALSE",[],p)
                 return
+            if isinstance(n,ast.Assert):
+                walk(n.test);arm(n,"TRUE",[],p);block("FALSE",[n.msg] if n.msg else []);return
+            if isinstance(n,(ast.Return,ast.Raise,ast.Break,ast.Continue)):
+                arm(n,cls.upper(),[],p)
+            if isinstance(n,(ast.With,ast.AsyncWith)):
+                for item in n.items:walk(item)
+                block("BODY",n.body);arm(n,"EXCEPTION_PROPAGATION",[],p);return
             for ch in ast.iter_child_nodes(n):walk(ch)
         try:
             for n in tree.body:visit(n,root)
@@ -120,8 +134,11 @@ def build(data,path,snapshot):
         guard(depth);typ=n.type
         if typ in syntax_delta.COMMENTS:return
         words=set(typ.split("_"));func=bool(words&function_words);decision=bool(words&branch_words);decl=typ in syntax_delta.DECLARATIONS and not func
+        logical=typ in {"binary_expression","binary_operator","logical_expression"} and any(ch.type in {"&&","||","??","and","or"} for ch in n.children)
+        decision=decision or logical or typ in {"conditional_expression","conditional_operator","switch_section","match_arm"}
+        func=func or typ in {"arrow_function","anonymous_function","lambda_expression","function_expression"}
         p=parent;name=""
-        if func or decision or decl or n.named_child_count:
+        if func or decision or decl or n.named_child_count or typ.endswith("_statement") or typ in syntax_delta.CALLS or typ in syntax_delta.IMPORTS:
             kind="FUNCTION" if func else "CLASS" if decl else "DECISION" if decision else "IMPORT" if typ in syntax_delta.IMPORTS else "CALL" if typ in syntax_delta.CALLS else "SYNTAX"
             if func or decl:
                 target=n.child_by_field_name("name") or n.child_by_field_name("declarator")
@@ -136,24 +153,46 @@ def build(data,path,snapshot):
             visit(ch,x,scope,depth+1)
         if decision and words&{"if","unless","conditional","ternary"} and n.child_by_field_name("alternative") is None and not any("else" in ch.type for ch in n.named_children):
             add("BRANCH",typ,"",*point(n),parent=p,role="IMPLICIT_ALTERNATIVE")
-        if decision and words&{"for","while","loop"}:add("BRANCH",typ,"",*point(n),parent=p,role="LOOP_EXIT")
+        if decision and words&{"for","while","loop"}:
+            add("BRANCH",typ,"",*point(n),parent=p,role="LOOP_EXIT")
+            add("BRANCH",typ,"",*point(n),parent=p,role="LOOP_ZERO_ITERATIONS")
+        if logical:
+            add("BRANCH",typ,"",*point(n),parent=p,role="SHORT_CIRCUIT_EXIT")
+            add("BRANCH",typ,"",*point(n),parent=p,role="SHORT_CIRCUIT_OPERAND")
+        if typ in {"return_statement","break_statement","continue_statement","throw_statement","raise_statement"}:
+            add("BRANCH",typ,"",*point(n),parent=p,role=typ.upper())
     try:
         for n in tree.root_node.named_children:visit(n,root)
     except (OverflowError,RecursionError):return manual("PARSER_RESOURCE_LIMIT")
-    return "PARSED",None,units
+    return "PARSED","GRAMMAR_STRUCTURAL_REVIEW",units
 
 def refresh(s,rid):
     c=s.conn;counts=Counter()
     for a in c.execute("SELECT * FROM asset WHERE root_id=? AND kind='source' AND status='present' ORDER BY path",(rid,)).fetchall():
-        if not a["sha256"] or a["size"] is None or a["size"]>MAX_BYTES:counts["UNAVAILABLE"]+=1;continue
+        if not a["sha256"] or a["size"] is None:counts["UNAVAILABLE"]+=1;continue
         parser=parser_id(a["path"]);ident=digest([rid,a["id"],a["sha256"],a["path"],parser])
         if c.execute("SELECT 1 FROM deep_snapshot WHERE id=?",(ident,)).fetchone():counts["REUSED"]+=1
         else:
             try:
-                with recovery.open_object(c,a["sha256"]) as stream:data=stream.read(MAX_BYTES+1)
-                if len(data)>MAX_BYTES or hashlib.sha256(data).hexdigest()!=a["sha256"]:raise ValueError("SOURCE_HASH_MISMATCH")
+                if a["size"]>MAX_BYTES:
+                    # Count ranges in one bounded-memory pass over the hash-bound object.
+                    h=hashlib.sha256();lines=0;last=b""
+                    with recovery.open_object(c,a["sha256"]) as stream:
+                        while chunk:=stream.read(1024*1024):
+                            h.update(chunk);lines+=chunk.count(b"\n");last=chunk[-1:]
+                    if h.hexdigest()!=a["sha256"]:raise ValueError("SOURCE_HASH_MISMATCH")
+                    lines=max(1,lines+(last!=b"\n"))
+                    state,reason="UNKNOWN","SOURCE_SIZE_LIMIT"
+                    root=digest([ident,0]);units=[(root,ident,0,"MODULE","manual",Path(a["path"]).name,1,lines,0,0,None,"",a["sha256"])]
+                    stride=max(100,(lines+MAX_UNITS-2)//(MAX_UNITS-1))
+                    for start in range(1,lines+1,stride):
+                        end=min(lines,start+stride-1);i=len(units)
+                        units.append((digest([ident,i]),ident,i,"MANUAL_RANGE","source_range","",start,end,0,0,root,"",digest([a["sha256"],start,end])))
+                else:
+                    with recovery.open_object(c,a["sha256"]) as stream:data=stream.read(MAX_BYTES+1)
+                    if len(data)>MAX_BYTES or hashlib.sha256(data).hexdigest()!=a["sha256"]:raise ValueError("SOURCE_HASH_MISMATCH")
+                    state,reason,units=build(data,a["path"],ident)
             except (OSError,ValueError):counts["SOURCE_OBJECT_UNAVAILABLE"]+=1;continue
-            state,reason,units=build(data,a["path"],ident)
             c.execute("INSERT INTO deep_snapshot VALUES(?,?,?,?,?,?,?,?,?,?)",(ident,rid,a["id"],a["sha256"],a["path"],parser,state,reason,len(units),now()))
             c.executemany("INSERT INTO deep_unit VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",units);counts[state]+=1
         c.execute("INSERT INTO deep_head VALUES(?,?,?) ON CONFLICT(root_id,asset_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",(rid,a["id"],ident))
@@ -168,7 +207,7 @@ def file_states(c,rid):
     out={}
     for a in c.execute("SELECT a.id,a.sha256,a.path,d.id AS snapshot_id,d.state AS parser_state,d.reason,d.unit_count,d.parser "+CURRENT+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'",(rid,)):
         v=dict(a)
-        if not v["snapshot_id"] or v["parser"]!=parser_id(v["path"]):v.update(state="NOT_SCANNED",reviewed=0,units=0)
+        if not v["snapshot_id"] or v["parser"]!=parser_id(v["path"]):v.update(state="NOT_SCANNED",reason="SOURCE_HASH_MISSING" if not v["sha256"] else "SNAPSHOT_NOT_CURRENT",reviewed=0,units=0)
         else:v.update(state="PENDING" if v["parser_state"]=="PARSED" else "UNKNOWN",reviewed=0,units=v["unit_count"])
         out[a["id"]]=v
     sql="SELECT d.asset_id,d.id,count(*) AS n "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND "+REVIEWED+" GROUP BY d.asset_id,d.id"
@@ -176,18 +215,31 @@ def file_states(c,rid):
         v=out.get(r["asset_id"])
         if v and v["state"]!="NOT_SCANNED" and v["snapshot_id"]==r["id"]:v["reviewed"]=r["n"]
     for v in out.values():
-        if v["state"]=="PENDING" and v["units"]>0 and v["reviewed"]==v["units"]:v["state"]="COMPLETE"
+        if v["units"]>0 and v["reviewed"]==v["units"]:
+            if v["state"]=="PENDING":v["state"]="COMPLETE"
+            elif v["state"]=="UNKNOWN":v["state"]="MANUAL_REVIEWED"
     return out
 def report(c,rid,limit=8):
+    c.create_function("deep_parser_identity",1,parser_id,deterministic=True)
     files=file_states(c,rid);states=Counter(v["state"] for v in files.values())
-    kinds={r["kind"]:r["n"] for r in c.execute("SELECT u.kind,count(*) AS n "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id WHERE a.root_id=? AND a.kind='source' AND a.status='present' GROUP BY u.kind",(rid,))}
+    kinds={r["kind"]:r["n"] for r in c.execute("SELECT u.kind,count(*) AS n "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id WHERE a.root_id=? AND a.kind='source' AND a.status='present' AND d.parser=deep_parser_identity(a.path) GROUP BY u.kind",(rid,))}
     return {"files":len(files),"units":sum(v["units"] for v in files.values()),"reviewed":sum(v["reviewed"] for v in files.values()),"by_kind":kinds,"by_file_state":dict(states),"all_complete":bool(files) and states["COMPLETE"]==len(files),"gaps":[{k:v.get(k) for k in ("id","path","sha256","state","reason","units","reviewed")} for v in sorted(files.values(),key=lambda v:v["path"]) if v["state"]!="COMPLETE"][:limit],"runtime_verification":"NOT_INFERRED","scope":"STATIC_SYNTAX_AND_AUTHORIZED_SEMANTIC_REVIEW"}
-def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0):
+def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=None):
     s.root(rid);limit=min(200,max(1,int(limit)));offset=max(0,int(offset));args=[rid];c=s.conn
-    sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,d.state AS parser_state,d.reason,r.classification,r.payload AS review,CASE WHEN "+REVIEWED+" THEN 1 ELSE 0 END AS reviewed "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'"
+    sql="SELECT u.*,a.path,a.id AS asset_id,a.sha256,d.state AS parser_state,d.reason,r.classification,r.id AS review_id,r.payload AS review,CASE WHEN "+REVIEWED+" THEN 1 ELSE 0 END AS reviewed "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id "+LATEST+" WHERE a.root_id=? AND a.kind='source' AND a.status='present'"
     if asset_id is not None:
         if not c.execute("SELECT 1 FROM asset WHERE root_id=? AND id=?",(rid,asset_id)).fetchone():raise ValueError("Asset outside scope")
         sql+=" AND a.id=?";args.append(asset_id)
+    c.create_function("deep_parser_identity",1,parser_id,deterministic=True)
+    c.create_function("deep_normal",1,lambda v:unicodedata.normalize("NFKC",str(v)).casefold(),deterministic=True)
+    sql+=" AND d.parser=deep_parser_identity(a.path)"
+    if kind:
+        if kind not in {"MODULE","CLASS","FUNCTION","DECISION","BRANCH","IMPORT","CALL","STATEMENT","SYNTAX","MANUAL_RANGE"}:raise ValueError("INVALID_REVIEW_KIND")
+        sql+=" AND u.kind=?";args.append(kind)
+    if query:
+        if not isinstance(query,str) or len(query)>200:raise ValueError("INVALID_REVIEW_QUERY")
+        sql+=" AND (instr(deep_normal(a.path),deep_normal(?))>0 OR instr(deep_normal(u.name),deep_normal(?))>0 OR instr(deep_normal(u.syntax_kind),deep_normal(?))>0 OR instr(deep_normal(coalesce(r.payload,'')),deep_normal(?))>0)"
+        args.extend([query]*4)
     if pending:sql+=" AND NOT coalesce(("+REVIEWED+"),0)"
     items=[]
     for r in c.execute(sql+" ORDER BY a.path,u.ordinal LIMIT ? OFFSET ?",(*args,limit+1,offset)):
@@ -215,22 +267,23 @@ def submit(s,rid,expected_revision,items,actor):
         if revision(s,rid)!=expected_revision:raise ValueError("STALE source revision")
         seen=set();verified=set();ids=[]
         for item in items:
-            if not isinstance(item,dict) or set(item)-{"unit_id","sha256","classification","localized","capability_ids","limitations"}:raise ValueError("Invalid review fields")
+            if not isinstance(item,dict) or set(item)-{"unit_id","sha256","classification","localized","capability_ids","limitations","expected_review_id"}:raise ValueError("Invalid review fields")
             ident=item.get("unit_id")
             if not isinstance(ident,str) or ident in seen:raise ValueError("Invalid review unit")
             seen.add(ident)
             row=c.execute("SELECT u.*,a.id AS asset_id,a.sha256,d.parser,a.path "+CURRENT+" JOIN deep_unit u ON u.snapshot_id=d.id WHERE a.root_id=? AND a.status='present' AND u.id=?",(rid,ident)).fetchone()
             if not row or row["sha256"]!=item.get("sha256") or row["parser"]!=parser_id(row["path"]):raise ValueError("STALE review unit")
             if row["asset_id"] not in verified:
-                if s.file_read(rid,row["asset_id"],1,1)["sha256"]!=row["sha256"]:raise ValueError("STALE source")
+                if recovery.inspect_file(Path(s.root(rid)["path"]).resolve(),row["path"])[0]!=row["sha256"]:raise ValueError("STALE source")
                 verified.add(row["asset_id"])
             cl=item.get("classification");locales=item.get("localized");links=item.get("capability_ids",[]);limits=item.get("limitations")
             if cl not in CLASSIFICATIONS or not isinstance(locales,dict) or not locales or not set(locales)<=LANGS or not isinstance(limits,str) or not limits.strip() or len(limits)>2000:raise ValueError("Explicit localized review and limitations required")
             if not isinstance(links,list) or len(links)>30 or any(not isinstance(v,str) for v in links) or (cl=="CAPABILITY" and not links):raise ValueError("Capability references required")
             for cid in links:
                 if not c.execute("SELECT 1 FROM capability k JOIN capability_asset l ON l.capability_id=k.id WHERE k.root_id=? AND k.id=? AND k.semantic_state='CONFIRMED' AND l.asset_id=? AND l.sha256=?",(rid,cid,row["asset_id"],row["sha256"])).fetchone():raise ValueError("Capability reference outside current source")
-            prior=c.execute("SELECT payload FROM deep_review_event WHERE unit_id=? ORDER BY rowid DESC LIMIT 1",(ident,)).fetchone()
-            translations=json.loads(prior[0]).get("localized",{}) if prior else {}
+            prior=c.execute("SELECT id,payload FROM deep_review_event WHERE unit_id=? ORDER BY rowid DESC LIMIT 1",(ident,)).fetchone()
+            if (prior["id"] if prior else None)!=item.get("expected_review_id"):raise ValueError("STALE unit review")
+            translations=json.loads(prior["payload"]).get("localized",{}) if prior else {}
             translations.update({k:validate_locale(v) for k,v in locales.items()})
             payload={"localized":translations,"capability_ids":links,"limitations":limits,"source_sha256":row["sha256"],"runtime_verification":"NOT_INFERRED"}
             eid=uid();c.execute("INSERT INTO deep_review_event VALUES(?,?,?,?,?,?)",(eid,ident,cl,encode(payload),actor,now()));ids.append(eid)

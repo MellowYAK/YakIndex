@@ -4,8 +4,9 @@ from pathlib import Path
 from datetime import datetime,timezone
 
 def default_dir(version):
-    base=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local")) if os.name=="nt" else Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local"/"share"))
-    return base/"YakIndex"/"app"/version
+    # Per-user executable location, independent of LOCALAPPDATA data storage.
+    base=Path.home()/(Path("Applications") if os.name=="nt" else Path(".local")/"opt")
+    return base/"YakIndex"/version
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--python",default=sys.executable);p.add_argument("--install-dir",type=Path);p.add_argument("--no-shortcut",action="store_true");a=p.parse_args()

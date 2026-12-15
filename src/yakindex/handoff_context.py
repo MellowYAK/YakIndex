@@ -5,7 +5,8 @@ from .workspace import now
 from . import universal_workflow,ledger,graph
 from .request_audit import current_request
 
-SCHEMA="yakindex.project-handoff/2"
+SCHEMA="yakindex.project-handoff/3"
+EXTRA_SECTIONS={"deep_review":"review_units_list","localization":"metadata_list","graph_resolution":"graph_resolution_list"}
 # SQL fragments are internal constants, never supplied by a client.
 SECTIONS={
     "assets":("SELECT id,path,kind,sha256,size,status,revision FROM asset WHERE root_id=? ORDER BY path,id","files_list"),
@@ -53,7 +54,7 @@ def token(c,rid,basis):
         for row in c.execute(sql,(rid,)):
             digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
             digest.update(b"\n")
-    for table in ("future_feature","asset_annotation","proposal","analysis_coverage","functional_profile","project_record_annotation","feature_reconciliation"):
+    for table in ("future_feature","asset_annotation","proposal","analysis_coverage","functional_profile","project_record_annotation","feature_reconciliation","localized_metadata_event","deep_snapshot","deep_head"):
         digest.update(table.encode())
         for row in c.execute("SELECT * FROM "+table+" WHERE root_id=? ORDER BY rowid",(rid,)):
             digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
@@ -64,6 +65,8 @@ def token(c,rid,basis):
         "SELECT p.* FROM evidence_provenance p WHERE p.root_id=? ORDER BY p.rowid",
         "SELECT x.* FROM graph_head x WHERE x.root_id=?",
         "SELECT x.* FROM graph_attempt x WHERE x.root_id=? ORDER BY x.revision",
+        "SELECT e.* FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid",
+        "SELECT ordinal,source,target,relation,data FROM graph_edge WHERE root_id=? ORDER BY ordinal",
     ):
         for row in c.execute(sql,(rid,)):
             digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
@@ -76,6 +79,12 @@ def version_identity(c,rid,kind):
     return {"state":"LAST_RECORDED_OBSERVATION","commit_id":r["commit_id"],"observed_at":r["observed_at"],"version_id":r["version_id"],"version":data.get("version"),"current_activation_confirmed":False}
 def page(s,rid,section,limit,offset,expanded):
     from . import future_features
+    if section in EXTRA_SECTIONS:
+        from . import deep_review,localized_metadata,graph_resolution
+        if section=="deep_review":data=deep_review.listing(s,rid,pending=False,limit=limit,offset=offset)
+        elif section=="localization":data=localized_metadata.listing(s,rid,pending=False,limit=limit,offset=offset)
+        else:data=graph_resolution.listing(s,rid,limit=limit,offset=offset,unresolved=False)
+        return {"items":sanitize(data["items"]),"next_cursor":data["next_cursor"],"more_operation":EXTRA_SECTIONS[section],"section":section}
     sql,operation=SECTIONS[section]
     c=s.conn
     rows=[dict(r) for r in c.execute(sql+" LIMIT ? OFFSET ?",(rid,limit+1,offset))]
@@ -116,7 +125,7 @@ def metrics(s,rid):
     return {"request_counts":request,"jobs":jobs,"latest_scan":{k:scan.get(k) for k in ("observed","counts","hash_stats","dependency_stats","semantic_delta","graph")},"batches":c.execute("SELECT count(*) FROM analysis_batch WHERE root_id=?",(rid,)).fetchone()[0],"proposals":c.execute("SELECT count(*) FROM proposal WHERE root_id=?",(rid,)).fetchone()[0],"scope":"RETAINED_METADATA_ONLY","response_measurement":"SERIALIZED_JSON_BYTES_NOT_WIRE_BYTES","source_measurement":"EXPLICIT_FILE_READ_BYTES","token_telemetry":"NOT_OBSERVED"}
 def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None,expected_token=None):
     root=dict(s.root(rid));c=s.conn;limit=min(100,max(1,int(limit)));offset=max(0,int(offset))
-    if section is not None and section not in SECTIONS:raise ValueError("Invalid handoff section")
+    if section is not None and section not in SECTIONS and section not in EXTRA_SECTIONS:raise ValueError("Invalid handoff section")
     if not section and offset:raise ValueError("Pagination requires section")
     if offset and (expected_revision is None or not expected_token):raise ValueError("HANDOFF_CONTEXT_REQUIRED")
     own_transaction=not c.in_transaction
@@ -124,7 +133,8 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
     try:
         audit=universal_workflow.status(s,rid,role,limit=4);basis=audit["basis_revision"]
         if expected_revision is not None and expected_revision!=basis:raise ValueError("STALE handoff revision")
-        stamp=token(c,rid,basis)
+        from .preferences import language
+        stamp=hashlib.sha256((token(c,rid,basis)+":"+language(s.db)).encode()).hexdigest()
         if expected_token is not None and expected_token!=stamp:raise ValueError("STALE handoff context")
         g=c.execute("SELECT revision,commit_id,branch,scanned_at FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
         project=c.execute("SELECT id,name,repo_identity FROM project WHERE id=?",(root["project_id"],)).fetchone()
@@ -132,12 +142,15 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
         from .onboarding import instructions
         result["agent_protocol"]=instructions()
         result["purpose"]=None
+        result["deep_review"]=audit["deep_review"]
+        result["localization"]=audit["localization"]
+        result["graph_resolution"]=graph.resolution_summary(c,rid)
         result["architecture"]={"components_are_recorded_mappings":True,"graph":graph.status(c,rid)}
         folders=Counter()
         for row in c.execute("SELECT path FROM asset WHERE root_id=? AND status='present'",(rid,)):
             folders[row[0].rsplit("/",1)[0] if "/" in row[0] else "."]+=1
         result["folders"]={"items":[{"path":p,"files":n} for p,n in sorted(folders.items())[:limit]],"total":len(folders)}
-        selected=[section] if section else list(SECTIONS)
+        selected=[section] if section else [*SECTIONS,*EXTRA_SECTIONS]
         result["sections"]={k:page(s,rid,k,limit,offset if section else 0,expanded) for k in selected}
         if own_transaction:c.commit()
         return sanitize(result)

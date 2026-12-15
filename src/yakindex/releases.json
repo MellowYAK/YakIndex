@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.0a27",
+    "status": "candidate",
+    "added": [
+      "Deep source-unit review, source-bounded range reading and explicit parser limitations; reviewed semantic metadata per language.",
+      "Integrated Work Center, graph resolution, project overview and scoped handoff pages.",
+      "Owner-local source relocation with preserved root IDs, history and archive role."
+    ],
+    "fixed": [
+      "Conservative Python lexical call resolution, stale review protection, current-parser filtering and managed staging/installation separation."
+    ],
+    "changed": [
+      "Additive schema 25 (23/24 deep review and metadata, 25 source location history). Static evidence, build, deployment and customer acceptance remain distinct."
+    ]
+  },
+  {
     "version": "0.1.0a26",
     "status": "candidate",
     "added": [

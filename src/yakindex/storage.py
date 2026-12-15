@@ -160,7 +160,12 @@ def connect(db):
             for statement in LOCALE_SCHEMA:c.execute(statement)
             c.execute("PRAGMA user_version=24")
             version=24
-        if version!=24:
+        if version==24:
+            from .root_locations import SCHEMA as ROOT_SCHEMA
+            for statement in ROOT_SCHEMA:c.execute(statement)
+            c.execute("PRAGMA user_version=25")
+            version=25
+        if version!=25:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

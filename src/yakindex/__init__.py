@@ -1,2 +1,2 @@
 """YakIndex project intelligence."""
-__version__ = "0.1.0a26"
+__version__ = "0.1.0a27"

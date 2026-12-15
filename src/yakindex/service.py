@@ -15,20 +15,26 @@ class Service:
     def register(self,root,name=None,project_id=None):
         return register(self.conn,self.db,root,name,project_id)
     def roots(self):
-        return [dict(x) for x in self.conn.execute("SELECT * FROM root ORDER BY path")]
+        return [dict(x) for x in self.conn.execute("""SELECT r.*,p.name AS project_name,coalesce(l.role,'SOURCE') AS root_role,coalesce(l.state,'ACTIVE') AS root_state,
+            (SELECT commit_id FROM generation g WHERE g.root_id=r.id ORDER BY g.revision DESC LIMIT 1) AS source_commit
+            FROM root r JOIN project p ON p.id=r.project_id LEFT JOIN root_location l ON l.root_id=r.id
+            ORDER BY CASE WHEN l.role='ARCHIVED' THEN 1 ELSE 0 END,p.name,r.path""")]
     def root(self,rid):
-        row=self.conn.execute("SELECT * FROM root WHERE id=?",(rid,)).fetchone()
+        row=self.conn.execute("""SELECT r.*,p.name AS project_name,coalesce(l.role,'SOURCE') AS root_role,coalesce(l.state,'ACTIVE') AS root_state
+            FROM root r JOIN project p ON p.id=r.project_id LEFT JOIN root_location l ON l.root_id=r.id WHERE r.id=?""",(rid,)).fetchone()
         if row is None:
             raise ValueError("Unknown root")
         return row
     def index(self,rid,job_fence=None):
         from . import activity
-        self.root(rid);ident=activity.begin(self,rid)
+        if self.root(rid)["root_role"]=="ARCHIVED":raise ValueError("ARCHIVED_ROOT_READ_ONLY")
+        ident=activity.begin(self,rid)
         try:
             result=self._index(rid,job_fence)
         except BaseException as exc:
             self.conn.rollback();activity.finish(self,ident,"FAILED",{"error":str(exc)[:1000]});raise
         activity.finish(self,ident,"PARTIAL" if result["graph"]["state"]=="stale" or result["recovery"]["state"]=="PARTIAL" else "COMPLETE",result)
+        self.conn.execute("UPDATE root_location SET state='ACTIVE',changed_at=? WHERE root_id=? AND role='SOURCE' AND state='REINDEX_REQUIRED'",(now(),rid));self.conn.commit()
         return result
     def _index(self,rid,job_fence=None):
         from . import jobs
@@ -138,8 +144,14 @@ class Service:
     def file_read(self,rid,asset_id,start=1,end=100):
         if not 1<=start<=end or end-start>=500:raise ValueError("Invalid line range")
         row=self.conn.execute("SELECT * FROM asset WHERE root_id=? AND id=? AND status='present'",(rid,asset_id)).fetchone()
-        if not row or row["kind"] not in {"source","configuration","document"} or row["size"]>2000000:
+        if not row or row["kind"] not in {"source","configuration","document"} or row["size"] is None:
             raise ValueError("Asset unavailable or unsupported")
+        if row["size"]>2_000_000:
+            from .source_ranges import read
+            from .request_audit import record_source_bytes
+            total,text,size=read(Path(self.root(rid)["path"]).resolve(),row["path"],row["sha256"],start,end)
+            record_source_bytes(size)
+            return {"asset_id":asset_id,"path":row["path"],"sha256":row["sha256"],"revision":row["revision"],"start":start,"end":min(end,total),"total_lines":total,"text":text}
         data=graph._checked_bytes(Path(self.root(rid)["path"]).resolve(),dict(row))
         from .request_audit import record_source_bytes
         record_source_bytes(len(data))

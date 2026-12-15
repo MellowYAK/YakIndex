@@ -1,14 +1,16 @@
 """Build one portable wheel and Windows/Linux installer ZIP from committed source."""
 from datetime import datetime,timezone
-import argparse,hashlib,json,os,shutil,subprocess,sys,tomllib,zipfile
+import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,tomllib,zipfile
 from pathlib import Path
 def run(*args,cwd=None):subprocess.run(list(map(str,args)),cwd=cwd,check=True)
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=Path);a=p.parse_args()
     repo=Path(__file__).resolve().parents[1]
     if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise ValueError("Commit source before building")
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
-    out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    out=a.out.resolve() if a.out else Path(tempfile.mkdtemp(prefix="yakindex-build-"))
+    if a.out:out.mkdir(parents=True,exist_ok=False)
+    (out/".yakindex-staging").write_text(json.dumps({"kind":"release-build","source_commit":head,"owner":"YakIndex"}),encoding="utf-8")
     archive=out/"source.zip";run("git","archive","--format=zip","--output="+str(archive),"HEAD",cwd=repo)
     src=out/"source";src.mkdir()
     with zipfile.ZipFile(archive) as z:z.extractall(src)

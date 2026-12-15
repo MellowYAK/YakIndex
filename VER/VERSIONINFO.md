@@ -1,3 +1,7 @@
+# YakIndex 0.1.0a27 — deep semantic index candidate
+
+Source branch: development/a27-deep-semantic-index. Schema: 25 (deep review, localized metadata and source location history). Actual build/activation identity is recorded by the release manifest; runtime and customer acceptance are not inferred. Prior version documentation follows.
+
 # YakIndex version and stage index
 
 Development version: 0.1.0a26 (candidate)

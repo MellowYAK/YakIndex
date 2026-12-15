@@ -73,7 +73,12 @@ def audit(s,rid,limit=4):
         if not deep["all_complete"] and deep["files"]:
             if result["state"] in {"INDEXED_SCOPE_REVIEWED","INDEXED_SCOPE_REVIEWED_WITH_LIMITATIONS"}:result["state"]="SEMANTIC_WORK_PENDING"
             if not action or action["operation"]=="analysis_plan":
-                action={"operation":"work_prepare" if deep["by_file_state"].get("NOT_SCANNED") else "review_units_list","arguments":{"root_id":rid},"required_role":"write" if deep["by_file_state"].get("NOT_SCANNED") else "read","reason":"DEEP_REVIEW_REQUIRED"}
+                if deep["units"]>deep["reviewed"]:
+                    action={"operation":"review_units_list","arguments":{"root_id":rid},"required_role":"read","reason":"DEEP_REVIEW_REQUIRED"}
+                elif deep["by_file_state"].get("NOT_SCANNED"):
+                    action={"operation":"work_prepare","arguments":{"root_id":rid},"required_role":"write","reason":"DEEP_REVIEW_REQUIRED"}
+                else:
+                    action={"operation":"work_audit","arguments":{"root_id":rid},"required_role":"read","reason":"DEEP_PARSER_GAPS"}
         from . import localized_metadata
         localization=localized_metadata.summary(s,rid,limit)
         result["localization"]=localization

@@ -1,3 +1,10 @@
+## 0.1.0a27 — Deep semantic index candidate
+
+- Deep source review with bounded range reads, configurable parser limits and explicit uncertainty.
+- Evidence-based graph resolution and multilingual metadata integrated into Work Center, graph, Brain, catalog, functionality, inventory, overview and handoff.
+- Separate source, installation, user data and build staging; owner-local root relocation preserves source and historical IDs.
+- Additive database schema 25. Build, deployment, and customer acceptance are recorded separately.
+
 # YakIndex changelog
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.

@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from . import syntax_delta
 from .inventory import language
 
-VERSION="endpoint-resolution-v1"
+VERSION="endpoint-resolution-v2"
 def key(v):return re.sub(r"[^a-z0-9_]+","_",str(v).casefold()).strip("_")
 def ident(kind,value):return "resolved:"+kind+":"+hashlib.sha256(value.encode()).hexdigest()[:32]
 def location(e):
@@ -27,7 +27,7 @@ def resolve(c,rid,snapshot,included,nodes,edges):
         by_label[key(n.get("label",n["id"]))].append(n)
     paths=set(included);deps=inventory(c,rid);by_package=defaultdict(list)
     for d in deps:by_package[(d["ecosystem"],key(d["name"]))].append(d)
-    parsed={};counts=Counter();unresolved=set();original=0
+    parsed={};call_trees={};counts=Counter();unresolved=set();original=0
     def read_imports(path):
         if path in parsed:return parsed[path]
         result=[]
@@ -129,6 +129,38 @@ def resolve(c,rid,snapshot,included,nodes,edges):
             ids=[x["id"] for x in found]
             return add_node("declared_dependency",eco+":"+pkg+":"+":".join(ids),pkg,ecosystem=eco,dependency_ids=ids,module=mod),"MANIFEST_DEPENDENCY",{**evidence,"dependency_ids":ids}
         return None,"UNOBSERVED_EXTERNAL_IMPORT",evidence
+    def python_local_call(e,raw,path):
+        # A unique, unconditional module declaration with no other lexical binding
+        # is strong static evidence. Never infer instance or dynamic dispatch.
+        if language(path)!="Python" or location(e) is None:return None,None,{}
+        if path not in call_trees:
+            try:
+                data=(snapshot/path).read_bytes()
+                call_trees[path]=ast.parse(data) if len(data)<=2_000_000 else None
+            except (OSError,SyntaxError,ValueError,UnicodeError,RecursionError):call_trees[path]=None
+        tree=call_trees[path]
+        if tree is None:return None,None,{}
+        line=location(e)
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.lineno<=line<=n.end_lineno and key(raw)==key(n.func.id)]
+        if len(calls)!=1:return None,None,{}
+        name=calls[0].func.id
+        declarations=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name]
+        if len(declarations)!=1:return None,None,{}
+        decl=declarations[0]
+        # Conservatively reject every possible alternate lexical binding, wildcard
+        # import, rebinding, or explicit dynamic namespace operation in this module.
+        for n in ast.walk(tree):
+            if n is decl:continue
+            if isinstance(n,ast.Name) and n.id==name and isinstance(n.ctx,(ast.Store,ast.Del)):return None,None,{}
+            if isinstance(n,ast.arg) and n.arg==name:return None,None,{}
+            if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and n.name==name:return None,None,{}
+            if isinstance(n,ast.alias) and (n.name=="*" or (n.asname or n.name.split(".")[0])==name):return None,None,{}
+            if isinstance(n,(ast.ExceptHandler,ast.MatchAs,ast.MatchStar)) and n.name==name:return None,None,{}
+            if isinstance(n,ast.MatchMapping) and n.rest==name:return None,None,{}
+            if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in {"exec","eval","globals","locals","setattr","delattr"}:return None,None,{}
+        found=[n for n in by_path[path] if n.get("label")==name or n.get("label","").endswith("."+name)]
+        if len(found)!=1:return None,None,{"candidate_node_ids":[x["id"] for x in found[:50]],"candidate_count":len(found)}
+        return found[0]["id"],"PYTHON_LEXICAL_MODULE_BINDING",{"source_file":path,"call_line":calls[0].lineno,"declaration_line":decl.lineno,"symbol":name,"binding":"UNIQUE_UNSHADOWED_MODULE_FUNCTION"}
     for e in edges:
         resolution={}
         for side in ("source","target"):
@@ -140,9 +172,13 @@ def resolve(c,rid,snapshot,included,nodes,edges):
             if side=="target" and relation in {"imports","import"} and path in paths:
                 n,reason,details=resolve_import(e,raw,path)
             elif side=="target" and relation in {"calls","call","invokes","uses"}:
-                candidates=[x for x in by_label.get(key(raw),[]) if x.get("source_file")==path]
-                reason="DYNAMIC_OR_UNBOUND_CALL" if not candidates else "LOCAL_BINDING_REQUIRES_REVIEW"
-                details["candidate_node_ids"]=[x["id"] for x in candidates[:50]];details["candidate_count"]=len(candidates)
+                if path in paths:n,reason,binding=python_local_call(e,raw,path)
+                else:binding={}
+                details.update(binding)
+                if not n:
+                    candidates=[x for x in by_label.get(key(raw),[]) if x.get("source_file")==path]
+                    reason="DYNAMIC_OR_UNBOUND_CALL" if not candidates else "LOCAL_BINDING_REQUIRES_REVIEW"
+                    details["candidate_node_ids"]=[x["id"] for x in candidates[:50]];details["candidate_count"]=len(candidates)
             elif path not in paths:reason="SOURCE_CONTEXT_UNAVAILABLE"
             else:reason="STATIC_ENDPOINT_UNRESOLVED"
             resolution[side]={"raw_id":raw,"state":"RESOLVED_STATIC" if n else "UNRESOLVED","reason":reason,"evidence":details}
@@ -162,4 +198,5 @@ def listing(s,rid,limit=100,offset=0,unresolved=True):
     items=[]
     for r in c.execute(sql+" ORDER BY ordinal LIMIT ? OFFSET ?",(rid,limit,offset)):
         d=dict(r);d["resolution"]=json.loads(d.pop("data")).get("resolution",{});items.append(d)
-    return {"items":items,"total":total,"next_cursor":offset+limit if offset+limit<total else None,"runtime_verification":"NOT_INFERRED"}
+    from .graph import resolution_summary
+    return {"items":items,"total":total,"next_cursor":offset+limit if offset+limit<total else None,"summary":resolution_summary(c,rid),"runtime_verification":"NOT_INFERRED"}

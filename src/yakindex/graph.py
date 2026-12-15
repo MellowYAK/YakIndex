@@ -54,7 +54,7 @@ def refresh(c, db, rid, root, rev, rows):
     c.execute("SAVEPOINT graph_publish")
     try:
         start=time.perf_counter()
-        with tempfile.TemporaryDirectory(prefix="yakindex-graph-",dir=db.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix="yakindex-graph-") as tmp:
             snap=Path(tmp)/"source"; snap.mkdir()
             included={r["path"]:r for r in sources if r["status"]=="present"}
             for rel,r in included.items():
@@ -97,6 +97,16 @@ def status(c,rid):
     head=c.execute("SELECT * FROM graph_head WHERE root_id=?",(rid,)).fetchone()
     last=c.execute("SELECT * FROM graph_attempt WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
     return {"head":dict(head) if head else None,"last_attempt":{**dict(last),"detail":json.loads(last["detail"])} if last else None,"limitation":LIMITATION}
+
+def resolution_summary(c,rid):
+    """Summarize the published graph, not the latest failed or unchanged attempt."""
+    head=c.execute("SELECT revision FROM graph_head WHERE root_id=?",(rid,)).fetchone()
+    if not head:return {"state":"NOT_AVAILABLE"}
+    row=c.execute("SELECT state,detail FROM graph_attempt WHERE root_id=? AND revision=?",(rid,head["revision"])).fetchone()
+    detail=json.loads(row["detail"]) if row else {}
+    keys=("original_missing_endpoint_occurrences","resolved_endpoint_occurrences","unresolved_edge_count","unresolved_distinct_endpoints","resolution_reasons")
+    latest=c.execute("SELECT state,revision FROM graph_attempt WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
+    return {"state":latest["state"] if latest else "UNKNOWN","graph_revision":head["revision"],**{k:detail.get(k) for k in keys},"runtime_verification":"NOT_INFERRED"}
 
 def search(c,rid,query,limit=50):
     terms=[t for t in query.split() if t]

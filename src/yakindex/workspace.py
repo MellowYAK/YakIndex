@@ -31,10 +31,25 @@ def git_meta(root):
             identity=host+"/"+path.removesuffix(".git")
     return identity,query("rev-parse","HEAD"),query("branch","--show-current")
 
+def managed_root_kind(root,db):
+    """Only identify verifiable product-owned data and installation/build artifacts.
+    Ordinary user-selected projects under AppData or TEMP remain valid.
+    """
+    root=Path(root).resolve();data=Path(db).resolve().parent
+    if root==data or root.is_relative_to(Path(str(Path(db).resolve())+".objects")):return "DATA"
+    for folder in (root,*root.parents):
+        if (folder/"installed.json").is_file() and (folder/"manifest.json").is_file() and (folder/"venv").is_dir():return "INSTALLATION"
+        if (folder/"source.zip").is_file() and (folder/"source").is_dir() and (folder/"bundle").is_dir():return "BUILD"
+        if (folder/".yakindex-staging").is_file():return "STAGING"
+        if (folder/"pyvenv.cfg").is_file():return "TOOLCHAIN"
+    return None
+
 def register(conn,db,root,name=None,project_id=None):
     root=Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Root is not a directory")
+    if managed_root_kind(root,db):
+        raise ValueError("MANAGED_NON_SOURCE_ROOT")
     if Path(db).resolve().is_relative_to(root):
         raise ValueError("Database must be outside source roots")
     conn.execute("BEGIN IMMEDIATE")

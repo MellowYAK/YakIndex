@@ -161,9 +161,9 @@ def build(access):
         """Inspect scoped original graph endpoints and evidence-based resolution or remaining reasons."""
         return access.call("graph_resolution_list",root_id,limit=limit,offset=offset,unresolved=unresolved)
     @register()
-    def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0)->dict:
+    def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0,kind:str|None=None,query:str|None=None)->dict:
         """List current hash-bound function, branch and syntax review units."""
-        return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset)
+        return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset,kind=kind,query=query)
     @register()
     def yakindex_review_units_submit(root_id:str,expected_revision:int,items:list[dict],actor:str="authorized-reviewer")->dict:
         """Record individual localized source reviews with current source and capability references."""
