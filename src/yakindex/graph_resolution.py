@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from . import syntax_delta
 from .inventory import language
 
-VERSION="endpoint-resolution-v4"
+VERSION="endpoint-resolution-v5"
 def key(v):return re.sub(r"[^a-z0-9_]+","_",str(v).casefold()).strip("_")
 def ident(kind,value):return "resolved:"+kind+":"+hashlib.sha256(value.encode()).hexdigest()[:32]
 def location(e):
@@ -242,6 +242,32 @@ def resolve(c,rid,snapshot,included,nodes,edges):
             if isinstance(n,(ast.ExceptHandler,ast.MatchAs,ast.MatchStar)) and n.name==base:return None,None,{}
             if isinstance(n,ast.MatchMapping) and n.rest==base:return None,None,{}
             if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in {"exec","eval","globals","locals"}:return None,None,{}
+        # A narrow direct from-import call identifies a static declaration, not runtime dispatch.
+        if isinstance(imp,ast.ImportFrom) and rec["symbol"]!="*" and len(calls)==1 and not calls[0][1]:
+            matches=module_paths(path,rec)
+            if len(matches)==1 and matches[0]!=path:
+                target_path=matches[0];name=rec["symbol"]
+                if target_path not in call_trees:
+                    try:
+                        data=(snapshot/target_path).read_bytes()
+                        call_trees[target_path]=ast.parse(data) if len(data)<=2_000_000 else None
+                    except (OSError,SyntaxError,ValueError,UnicodeError,RecursionError):call_trees[target_path]=None
+                target_tree=call_trees[target_path]
+                decls=[n for n in target_tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name] if target_tree else []
+                if len(decls)==1:
+                    decl=decls[0];ambiguous=bool(decl.decorator_list)
+                    for n in ast.walk(target_tree):
+                        if n is decl:continue
+                        if isinstance(n,ast.Name) and n.id==name and isinstance(n.ctx,(ast.Store,ast.Del)):ambiguous=True
+                        if isinstance(n,ast.arg) and n.arg==name:ambiguous=True
+                        if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and n.name==name:ambiguous=True
+                        if isinstance(n,ast.alias) and (n.name=="*" or (n.asname or n.name.split(".")[0])==name):ambiguous=True
+                        if isinstance(n,(ast.ExceptHandler,ast.MatchAs,ast.MatchStar)) and n.name==name:ambiguous=True
+                        if isinstance(n,ast.MatchMapping) and n.rest==name:ambiguous=True
+                        if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in {"exec","eval","globals","locals","setattr","delattr"}:ambiguous=True
+                    found=[n for n in by_path[target_path] if n.get("label")==name or n.get("label","").endswith("."+name)]
+                    if not ambiguous and len(found)==1:
+                        return found[0]["id"],"PYTHON_STATIC_IMPORTED_FUNCTION",{"source_file":path,"target_path":target_path,"symbol":name,"call_line":calls[0][2],"declaration_line":decl.lineno,"source_sha256":included[path]["sha256"],"target_sha256":included[target_path]["sha256"],"binding":base,"granularity":"STATIC_DECLARATION_NOT_RUNTIME"}
         # A qualified extractor endpoint is not equivalent to a module reference.
         # Only resolve a raw module/binding endpoint, retain specific methods as gaps.
         if key(raw)!=key(base):return None,None,{}

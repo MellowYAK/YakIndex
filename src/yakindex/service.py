@@ -117,6 +117,7 @@ class Service:
             from . import review_impact
             previous_review_graph=review_impact.reverse_graph(c,rid) if prior_gen and prior_graph["head"] else None
             previous_review_symbols=review_impact.local_symbol_edges(c,rid) if prior_gen and prior_graph["head"] else None
+            previous_review_coverage=review_impact.graph_coverage(c,rid) if prior_gen else None
             graph_result=graph.refresh(c,self.db,rid,root.resolve(),rev,self.assets(rid))
             jobs.heartbeat(c,rid,job_fence)
             semantics.invalidate(c,rid,rev)
@@ -126,7 +127,7 @@ class Service:
             delta_result=semantic_delta.record(self,rid,rev)
             from . import deep_review
             deep_stats=deep_review.refresh(self,rid)
-            deep_impact=review_impact.record(c,rid,rev,previous_review_graph,graph_result,dependency_declarations_changed,bool(prior_gen),previous_review_symbols)
+            deep_impact=review_impact.record(c,rid,rev,previous_review_graph,graph_result,dependency_declarations_changed,bool(prior_gen),previous_review_symbols,previous_review_coverage)
             from . import future_features
             feature_changes=future_features.record_reconciliation(self,rid,rev)
             result={"deep_review":deep_stats,"recovery":recovery_result,"root_id":rid,"revision":rev,"counts":dict(counts),"observed":len(observed),"hash_stats":hash_stats,"dependency_stats":dependency_stats,"graph":graph_result,"semantic_delta":delta_result,"deep_review_impact":deep_impact,"feature_reconciliation":feature_changes}

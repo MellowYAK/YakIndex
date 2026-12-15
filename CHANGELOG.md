@@ -1,3 +1,10 @@
+## 0.1.0a28.post6 - Cross-source impact and dependency evidence
+
+- Resolve narrow unshadowed direct Python from-import function references; retain binding-only and unknown results in other cases.
+- Record deleted source changes, graph coverage, caller units and links to existing capabilities, features and requirements. Compare import context in prior-review suggestions.
+- Extend dependency manifest parsers and distinguish declaration, lock, installed metadata, activation, compatibility and verification evidence.
+- Schema 29 retained. No runtime verification inferred.
+
 ## 0.1.0a28.post5 - Recoverable review claims and localized search
 
 - Recover a lost claim response using the original client-generated private 64-character hexadecimal claim token and identical options; no duplicate batch or public-token recovery.

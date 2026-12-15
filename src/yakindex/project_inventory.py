@@ -17,7 +17,7 @@ from collections import defaultdict
 from .workspace import now
 from .graph import _checked_bytes
 
-PARSER = 1
+PARSER = 2
 MAX_INPUT = 8 * 1024 * 1024
 MAX_FACTS = 20000
 SCHEMA = (
@@ -67,7 +67,7 @@ def fact(kind,eco,scope,name,**fields):
     return {"id":ident(kind,eco,scope,name),"kind":kind,"ecosystem":eco,"scope":scope,"name":normalized(name,eco),**fields}
 def known(path):
     p=PurePosixPath(path);n=p.name.lower()
-    return (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","go.mod","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
+    return (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","go.mod","go.sum","packages.lock.json","directory.packages.props","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
             (n.startswith("requirements") and n.endswith(".txt")) or (p.parent.name=="requirements" and n.endswith(".txt")) or n.endswith((".csproj",".fsproj",".vbproj")))
 
 def parse(path,raw):
@@ -141,7 +141,32 @@ def parse(path,raw):
                 if not loc or not isinstance(x,dict) or "node_modules/" not in loc:continue
                 name=x.get("name") or loc.rsplit("node_modules/",1)[-1]
                 dep("npm",name,category="development" if x.get("dev") else "optional" if x.get("optional") else "transitive",locked=x.get("version"),dependencies=list(x.get("dependencies",{})))
-            if not d.get("packages"):gaps.append("legacy_npm_lock_requires_review")
+            if not d.get("packages"):
+                stack=[("",d.get("dependencies",{}),0)]
+                while stack:
+                    parent,group,depth=stack.pop()
+                    if depth>64 or len(rows)>=MAX_FACTS:
+                        gaps.append("input_record_limit");break
+                    if not isinstance(group,dict):continue
+                    for name,x in group.items():
+                        if not isinstance(x,dict) or not valid_name(name):continue
+                        loc=parent+"node_modules/"+name
+                        dep("npm",name,category="development" if x.get("dev") else "optional" if x.get("optional") else "transitive",locked=x.get("version"),dependencies=list(x.get("requires",{})),location=loc)
+                        if x.get("dependencies"):stack.append((loc+"/",x["dependencies"],depth+1))
+        elif n=="go.sum":
+            # A checksum observation is not proof of the selected build list.
+            for line in text.splitlines():
+                parts=line.split()
+                if len(parts)==3 and not parts[1].endswith("/go.mod"):
+                    add("dependency","go",parts[0],dependency_class="unknown",checksum_version=version(parts[1]),observation="go_sum_checksum")
+        elif n=="packages.lock.json":
+            d=json.loads(text)
+            for framework,group in d.get("dependencies",{}).items():
+                if not isinstance(group,dict):continue
+                for name,x in group.items():
+                    if not isinstance(x,dict):continue
+                    typ=x.get("type")
+                    dep("dotnet",name,req=x.get("requested"),category="required" if typ=="Direct" else "transitive" if typ=="Transitive" else "unknown",locked=x.get("resolved"),dependencies=list(x.get("dependencies",{})),conditional=True,location=framework if isinstance(framework,str) and re.fullmatch(r"[A-Za-z0-9_.+,-]{1,120}",framework) else None)
         elif n in {".python-version",".node-version",".nvmrc"}:
             eco="python" if n==".python-version" else "npm"
             add("runtime",eco,"python" if eco=="python" else "node",required_version=version(text.strip()),dependency_class="runtime")
@@ -164,12 +189,13 @@ def parse(path,raw):
                 release(d.get("package",{}).get("version"),"source_declared")
                 for group,cls in [("dependencies","required"),("dev-dependencies","development"),("build-dependencies","build")]:
                     for k,v in d.get(group,{}).items():dep("cargo",k,v if isinstance(v,str) else v.get("version"),"optional" if isinstance(v,dict) and v.get("optional") else cls)
-        elif n.endswith((".csproj",".fsproj",".vbproj")):
+        elif n=="directory.packages.props" or n.endswith((".csproj",".fsproj",".vbproj")):
             import xml.etree.ElementTree as ET
             if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():return [],["xml_declaration_not_supported"]
             for e in ET.fromstring(text).iter():
                 tag=e.tag.rsplit("}",1)[-1]
                 if tag=="PackageReference":dep("dotnet",e.get("Include"),e.get("Version") or next((z.text for z in e if z.tag.rsplit("}",1)[-1]=="Version"),None))
+                if tag=="PackageVersion":dep("dotnet",e.get("Include") or e.get("Update"),e.get("Version") or next((z.text for z in e if z.tag.rsplit("}",1)[-1]=="Version"),None),category="unknown",conditional=True)
                 if tag=="TargetFramework" and e.text:add("runtime","dotnet","dotnet",required_version=version(e.text),dependency_class="runtime")
         elif n in {"compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml"}:
             import yaml
@@ -418,13 +444,23 @@ def manifest(s,rid,limit=500):
         required=sorted({x["required_version"] for x in obs if x.get("required_version")})
         locked=sorted({x["locked_version"] for x in obs if x.get("locked_version")})
         installed=sorted({x["installed_version"] for x in obs if x.get("installed_version")})
-        exact={x[2:] for x in required if x.startswith("==") and "*" not in x}
-        if len(exact)>1:state="CONFLICTING_EXACT_REQUIREMENTS"
+        # Conditions and multiple environments cannot establish a definite mismatch.
+        conditional=any(x.get("conditional") for x in obs)
+        def exact_version(v):
+            if r["ecosystem"]=="python" and v.startswith("==") and not v.startswith("===") and "*" not in v and "," not in v:return v[2:]
+            if r["ecosystem"]=="npm" and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?",v):return v
+            return None
+        exact={v for x in required if (v:=exact_version(x))}
+        lock_state="NOT_RECORDED" if not locked else "NOT_OBSERVED" if not installed else "MULTIPLE_VERSION_CONTEXTS" if len(locked)>1 or len(installed)>1 or conditional else "TEXTUAL_MATCH" if locked==installed else "LOCK_VERSION_DIFFERS"
+        if conditional or len(installed)>1 or len(locked)>1:state="MULTIPLE_VERSION_CONTEXTS" if installed else "NOT_OBSERVED"
+        elif len(exact)>1:state="CONFLICTING_EXACT_REQUIREMENTS"
         elif not installed:state="NOT_OBSERVED"
+        elif lock_state=="LOCK_VERSION_DIFFERS":state="LOCK_VERSION_DIFFERS"
         elif exact and not exact.intersection(installed):state="VERSION_MISMATCH"
-        elif exact and all(x.startswith("==") and "*" not in x for x in required):state="MATCHED_EXACT"
-        elif locked and not set(locked).intersection(installed):state="LOCK_VERSION_DIFFERS"
+        elif exact and all(exact_version(x) for x in required):state="MATCHED_EXACT"
         else:state="INSTALLED_UNCHECKED"
+        declaration_state="DECLARED" if any(x.get("required_version") or x.get("dependency_class") in {"required","optional","development","test","build","runtime"} and not x.get("observation") and not x.get("locked_version") for x in obs) else "NOT_RECORDED"
+        evidence_states={"declaration":declaration_state,"lock":"LOCKED" if locked else "NOT_RECORDED","installation":"OBSERVED_METADATA" if installed else "NOT_OBSERVED","activation":"NOT_OBSERVED","compatibility":"UNKNOWN","verification":"NOT_OBSERVED","lock_comparison":lock_state,"conditional":conditional}
         deps=set(a.get("depends_on_ids",[]))
         for x in obs:
             for name in x.get("depends_on",[]):
@@ -433,14 +469,14 @@ def manifest(s,rid,limit=500):
                 elif not target:gaps.append({"record_id":r["id"],"kind":"unresolved_dependency","name":name})
         edges[r["id"]]=deps & by_id.keys()
         cls=sorted({x.get("dependency_class") for x in obs if x.get("dependency_class")} | ({a["dependency_class"]} if a.get("dependency_class") else set()))
-        if r["kind"] not in {"version","configuration"} and state in {"NOT_OBSERVED","VERSION_MISMATCH","CONFLICTING_EXACT_REQUIREMENTS","LOCK_VERSION_DIFFERS","INSTALLED_UNCHECKED"}:gaps.append({"record_id":r["id"],"kind":state.lower()})
+        if r["kind"] not in {"version","configuration"} and state in {"NOT_OBSERVED","VERSION_MISMATCH","CONFLICTING_EXACT_REQUIREMENTS","LOCK_VERSION_DIFFERS","INSTALLED_UNCHECKED","MULTIPLE_VERSION_CONTEXTS"}:gaps.append({"record_id":r["id"],"kind":state.lower()})
         official=("https://pypi.org/project/"+r["name"]+"/" if r["ecosystem"]=="python" and r["kind"]=="dependency" else "https://www.npmjs.com/package/"+r["name"] if r["ecosystem"]=="npm" and r["kind"]=="dependency" else None)
         observed_active=sorted({x["active_version"] for x in obs if x.get("active_version")})
         anchors=[]
         for o in r["observations"]:
             asset=c.execute("SELECT id,sha256,status FROM asset WHERE root_id=? AND path=?",(rid,o["path"])).fetchone()
             anchors.append({"path":o["path"],"sha256":o["sha256"],"asset_id":asset["id"] if asset else None,"freshness":"CURRENT" if asset and asset["status"]=="present" and asset["sha256"]==o["sha256"] else "UNCONFIRMED"})
-        entries.append({**r,"source_anchors":anchors,"active_versions":observed_active,"compatibility":"UNKNOWN","runtime_verification":"NOT_OBSERVED","external_claims":{k:a[k] for k in ("installed_version","active_version","compatible_version","verification_note") if k in a},"metadata":{k:a.get(k) for k in ("role","description","tags","license","os","installation_path","install_instructions","update_instructions","remove_instructions","restore_instructions","capability_ids","asset_ids","symbol_ids")},"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"depends_on_ids":sorted(deps)})
+        entries.append({**r,"evidence_states":evidence_states,"source_anchors":anchors,"active_versions":observed_active,"compatibility":"UNKNOWN","runtime_verification":"NOT_OBSERVED","external_claims":{k:a[k] for k in ("installed_version","active_version","compatible_version","verification_note") if k in a},"metadata":{k:a.get(k) for k in ("role","description","tags","license","os","installation_path","install_instructions","update_instructions","remove_instructions","restore_instructions","capability_ids","asset_ids","symbol_ids")},"required_versions":required,"locked_versions":locked,"installed_versions":installed,"dependency_classes":cls,"installation_state":state,"official_url":a.get("official_url",official),"url_evidence":"USER_ASSERTION" if a.get("official_url") else "REGISTRY_PATH_UNVERIFIED" if official else "NOT_RECORDED","depends_on_ids":sorted(deps)})
     order=[];pending={k:set(v) for k,v in edges.items()}
     while pending:
         ready=sorted(k for k,v in pending.items() if not v)

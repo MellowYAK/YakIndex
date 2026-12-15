@@ -274,6 +274,11 @@ def prior_reviews(s,rid,unit_id):
             if n is None:return None
             out.append(tuple(n)[:-1]);parent_id=n["parent_id"]
         return out
+    def import_context(snapshot):
+        imports=c.execute("SELECT kind,syntax_kind,name,fingerprint FROM deep_unit WHERE snapshot_id=? AND kind='IMPORT' ORDER BY ordinal LIMIT 1001",(snapshot,)).fetchall()
+        if len(imports)>1000:return None
+        return hashlib.sha256(json.dumps([tuple(x) for x in imports],ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+    current_imports=import_context(unit["snapshot_id"])
     current_lineage=lineage(unit["snapshot_id"],unit["parent_id"])
     items=[]
     for r in rows:
@@ -281,7 +286,8 @@ def prior_reviews(s,rid,unit_id):
         ancestors=lineage(r["snapshot_id"],r["parent_id"])
         parser_match=r["parser"]==unit["parser"]
         hierarchy_match=current_lineage is not None and ancestors==current_lineage
-        items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same and hierarchy_match and parser_match else "PARENT_CONTEXT_CHANGED","parser_match":parser_match,"ancestor_match":hierarchy_match,"same_asset":r["asset_id"]==unit["asset_id"],"same_path":r["path"]==unit["path"],"exact_source_hash":r["sha256"]==unit["sha256"],"identity_proven":False})
+        import_match=current_imports is not None and current_imports==import_context(r["snapshot_id"])
+        items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same and hierarchy_match and parser_match and import_match else "PARENT_CONTEXT_CHANGED","parser_match":parser_match,"ancestor_match":hierarchy_match,"import_context_match":import_match,"same_asset":r["asset_id"]==unit["asset_id"],"same_path":r["path"]==unit["path"],"exact_source_hash":r["sha256"]==unit["sha256"],"identity_proven":False})
     return {"unit_id":unit_id,"items":items,"multiple_candidates":len(items)>1,"runtime_verification":"NOT_INFERRED"}
 def validate_locale(value):
     if not isinstance(value,dict) or set(value)-{"title","description","tags","aliases"}:raise ValueError("INVALID_LOCALIZED_METADATA")

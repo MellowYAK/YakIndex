@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a28.post6",
+    "status": "candidate",
+    "added": [
+      "Cross-module direct Python function binding evidence, caller-unit ranges, affected capability/feature/requirement links and deleted-source impact history.",
+      "Inventory support for legacy npm locks, .NET package locks and central declarations, Go checksum observations, separate declared/locked/installed/active/compatibility evidence states."
+    ],
+    "fixed": [
+      "Prior review suggestions compare import context, dependency manifest distinguishes conditional or multiple versions from exact textual mismatches."
+    ],
+    "changed": [
+      "Resolver v5 and inventory parser v2; schema 29 retained; static inference never confirms runtime behavior."
+    ]
+  },
+  {
     "version": "0.1.0a28.post5",
     "status": "candidate",
     "added": [
