@@ -30,7 +30,9 @@ def start(s,rid,role,limit=4,request_key=None,defer=False,job_id=None,workflow_i
             if job_id and w["job_id"] and job_id!=w["job_id"]:raise ValueError("Workflow job conflict")
         else:
             w=c.execute("SELECT * FROM work_session WHERE root_id=? AND request_key=?",(rid,request_key)).fetchone() if request_key else None
-            if w:w=dict(w)
+            if w:
+                w=dict(w)
+                if job_id and w["job_id"] and job_id!=w["job_id"]:raise ValueError("Workflow job conflict")
             else:
                 wid=uid()
                 c.execute("INSERT INTO work_session VALUES(?,?,?,?,?,?,NULL,NULL)",(wid,rid,request_key,semantics.revision(s,rid),job_id,now()))

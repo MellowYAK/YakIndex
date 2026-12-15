@@ -23,6 +23,12 @@ SECTIONS={
     "workflows":("SELECT id,initial_basis,job_id,created_at,finalized_at,final_basis FROM work_session WHERE root_id=? ORDER BY rowid DESC","work_audit"),
     "features":("SELECT id FROM future_feature WHERE root_id=? ORDER BY number,id","feature_get"),
     "changes":("SELECT h.asset_id,h.revision,h.path,h.sha256,h.status,h.event,h.observed_at FROM asset_history h JOIN asset a ON a.id=h.asset_id WHERE a.root_id=? ORDER BY h.revision DESC,h.asset_id","asset_history"),
+    "source_links":("SELECT l.capability_id,l.asset_id,l.sha256,l.purpose,l.evidence FROM capability_asset l JOIN capability k ON k.id=l.capability_id JOIN asset a ON a.id=l.asset_id AND a.root_id=k.root_id WHERE k.root_id=? ORDER BY l.capability_id,l.asset_id","capability_get"),
+    "feature_links":("SELECT l.* FROM future_feature_link l JOIN future_feature f ON f.id=l.feature_id WHERE f.root_id=? ORDER BY l.created_at,l.id","feature_get"),
+    "feature_dependencies":("SELECT d.* FROM future_feature_dependency d JOIN future_feature f ON f.id=d.feature_id JOIN future_feature p ON p.id=d.depends_on AND p.root_id=f.root_id WHERE f.root_id=? ORDER BY d.feature_id,d.depends_on","feature_roadmap"),
+    "decisions":("SELECT id,feature_id,kind,actor,revision,detail,created_at FROM future_feature_event WHERE root_id=? ORDER BY rowid DESC","feature_history"),
+    "checkpoint_context":("SELECT x.* FROM checkpoint_context x JOIN source_checkpoint c ON c.id=x.checkpoint_id AND c.root_id=x.root_id WHERE x.root_id=? ORDER BY c.created_at DESC,c.id","checkpoint_compare"),
+    "workflow_events":("SELECT e.* FROM work_session_event e JOIN work_session w ON w.id=e.session_id WHERE w.root_id=? ORDER BY e.rowid DESC","work_audit"),
     "images":("SELECT id,feature_id,name,mime,sha256,length(content) AS size,created_at FROM feature_image WHERE root_id=? ORDER BY rowid DESC","feature_image_read")
 }
 def safe_text(value):
@@ -41,11 +47,13 @@ def token(c,rid,basis):
     # In addition to source revision, bind pages to append-only semantic and
     # planning events. Volatile activity is explicitly a fresh observation.
     rows=[basis]
-    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session"):
+    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session","source_checkpoint","feature_image","semantic_event","evidence_provenance"):
         rows.append(tuple(c.execute("SELECT count(*),coalesce(max(rowid),0) FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
     for table,field in (("future_feature","revision"),("asset_annotation","reviewed_at"),("proposal","reviewed_at"),("work_session","finalized_at"),("analysis_batch","heartbeat_at"),("index_job","finished_at")):
         rows.append(tuple(c.execute("SELECT count(*),max("+field+") FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
     rows.append(tuple(c.execute("SELECT count(*),coalesce(max(e.rowid),0) FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=?",(rid,)).fetchone()))
+    for table,join,field in (("work_session_event","JOIN work_session w ON w.id=x.session_id","w.root_id"),("capability_version","JOIN capability w ON w.id=x.capability_id","w.root_id"),("evidence","JOIN capability_version v ON v.id=x.version_id JOIN capability w ON w.id=v.capability_id","w.root_id")):
+        rows.append(tuple(c.execute("SELECT count(*),coalesce(max(x.rowid),0) FROM "+table+" x "+join+" WHERE "+field+"=?",(rid,)).fetchone()))
     return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
 def version_identity(c,rid,kind):
     r=c.execute("""SELECT p.commit_id,p.observed_at,p.metadata,e.version_id FROM evidence_provenance p JOIN evidence e ON e.id=p.evidence_id WHERE p.root_id=? AND p.kind=? AND e.trust='LOCAL_OBSERVATION' ORDER BY p.rowid DESC LIMIT 1""",(rid,kind)).fetchone()
@@ -74,6 +82,12 @@ def page(s,rid,section,limit,offset,expanded):
             v["source_basis"]=json.loads(v["source_basis"])
             if not expanded:
                 for k in ("behavior","expected","changes","limitations"):v.pop(k,None)
+    elif section in {"source_links","decisions","workflow_events"}:
+        for item in rows:
+            for k in ("evidence","detail","refs"):
+                if k in item and isinstance(item[k],str):
+                    try:item[k]=json.loads(item[k])
+                    except (ValueError,TypeError):pass
     elif section=="capabilities" and expanded:
         from .functional_profiles import capability
         for item in rows:item["profile"]=capability(c,rid,item["id"])
