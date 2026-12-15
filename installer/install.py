@@ -28,7 +28,7 @@ def main():
     subprocess.run([str(vp),"-m","pip","install","-r",str(source/"requirements.lock")],check=True)
     subprocess.run([str(vp),"-m","pip","install","--no-deps",str(source/wheels[0]["name"])],check=True)
     subprocess.run([str(vp),"-m","pip","check"],check=True)
-    for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","YakIndex-Tray.ps1","YakIndex-Shortcut.ps1","YakIndex.ico","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt"):
+    for name in ("Start-YakIndex.ps1","Stop-YakIndex.ps1","YakIndex-Tray.ps1","YakIndex-Shortcut.ps1","YakIndex.ico","Uninstall-YakIndex.ps1","start.sh","stop.sh","uninstall.py","README.md","requirements.lock","manifest.json","NOTICE.txt","native-i18n.json"):
         shutil.copy2(source/name,target/name)
     for name in ("Start-YakIndex.cmd","Stop-YakIndex.cmd","Uninstall-YakIndex.cmd"):
         if (source/name).is_file():shutil.copy2(source/name,target/name)

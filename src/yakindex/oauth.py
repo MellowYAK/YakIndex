@@ -125,7 +125,7 @@ class Store:
 
 class OAuth:
     def __init__(self,app,db,config):
-        self.app=app;self.config=config;self.port=config["port"];self.store=Store(db,config)
+        self.app=app;self.db=db;self.config=config;self.port=config["port"];self.store=Store(db,config)
         self.local=f"http://127.0.0.1:{self.port}"
         self.issuer=origin(config.get("public_origin","")) or self.local
         self.resource=self.issuer+endpoint(config)
@@ -192,7 +192,10 @@ class OAuth:
                                 url=callback(d,{"error":"access_denied"})
                         else:url=None
                     if url:return await move(url)
-                    page='<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>YakIndex approval</title></head><body><h1>Approve YakIndex connection</h1><p>Client: '+html.escape(d["client_name"])+'</p><p>A notification appears on the YakIndex host. Open Approve MCP connection from the tray if needed, paste this code, and explicitly approve or deny:</p><h2>'+html.escape(d["pairing"])+'</h2><p>Keep this page open. Access is granted only after local approval.</p></body></html>'
+                    from .preferences import language,translate
+                    lang=language(self.db);direction="rtl" if lang=="he" else "ltr"
+                    tr=lambda key:html.escape(translate(self.db,key))
+                    page='<html lang="'+lang+'" dir="'+direction+'"><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>'+tr("oauthPageTitle")+'</title></head><body><h1>'+tr("oauthPageHeading")+'</h1><p>'+tr("oauthPageClient")+html.escape(d["client_name"])+'</p><p>'+tr("oauthPageInstructions")+'</p><h2 dir="ltr">'+html.escape(d["pairing"])+'</h2><p>'+tr("oauthPageKeep")+'</p></body></html>'
                     return await reply(200,page,[(b"content-security-policy",b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")],"text/html; charset=utf-8")
                 cid=q.get("client_id","")
                 if cid.startswith("https://"):

@@ -17,12 +17,16 @@ def main():
     if not npm:raise RuntimeError("Node/npm required")
     run(npm,"ci",cwd=src/"ui");run(npm,"run","build",cwd=src/"ui")
     pkg=src/"src"/"yakindex"
+    i18n=(src/"ui"/"src"/"i18n.ts").read_text(encoding="utf-8")
+    resources=json.loads(i18n.split("export const dictionaries=",1)[1].split(" as const;",1)[0])
+    (pkg/"native-i18n.json").write_text(json.dumps(resources,ensure_ascii=False),encoding="utf-8")
     shutil.copytree(src/"ui"/"dist",pkg/"web_static")
     shutil.copytree(src/"docs"/"licenses"/"graphify",pkg/"notices")
     shutil.copy2(src/"integration"/"AGENT_INSTRUCTIONS.md",pkg/"agent_instructions.md")
     built_at=datetime.now(timezone.utc).isoformat()
     (pkg/"build_info.json").write_text(json.dumps({"version":version,"source_commit":head,"built_at":built_at}),encoding="utf-8")
     bundle=out/"bundle";bundle.mkdir()
+    shutil.copy2(pkg/"native-i18n.json",bundle/"native-i18n.json")
     run(sys.executable,"-m","pip","wheel","--no-deps","--no-build-isolation","--wheel-dir",bundle,".",cwd=src)
     for path in (src/"installer").iterdir():
         if path.is_file():

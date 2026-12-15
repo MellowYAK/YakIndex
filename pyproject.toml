@@ -20,7 +20,7 @@ yakindex-launch = "yakindex.launcher:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-yakindex = ["web_static/*", "web_static/assets/*", "notices/*", "agent_instructions.md", "releases.json", "build_info.json"]
+yakindex = ["web_static/*", "web_static/assets/*", "notices/*", "agent_instructions.md", "releases.json", "build_info.json", "native-i18n.json"]
 
 [tool.yakindex]
 state-location = "outside-source-root"
