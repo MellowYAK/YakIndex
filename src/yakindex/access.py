@@ -5,9 +5,9 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+READ={"metadata_get","metadata_list","graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
-REVIEW={"review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
+REVIEW={"metadata_put","review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
 OWNER={"backup_knowledge_materialize","restore_reconcile","release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
@@ -190,6 +190,12 @@ class Access:
                 elif op=="catalog_pending":result=catalog.pending(svc,rid,args.get("limit",20))
                 elif op=="catalog_submit":result=catalog.submit(svc,rid,args["basis_revision"],args["items"],args.get("actor","external-client"))
                 elif op=="catalog_review":result=catalog.review(svc,rid,args["annotation_ids"],args["decision"],args.get("actor","authorized-reviewer"))
+                elif op in {"metadata_get","metadata_list","metadata_put"}:
+                    from . import localized_metadata as lm
+                    from .preferences import language
+                    if op=="metadata_get":result=lm.get(svc.conn,rid,args["target_kind"],args["target_id"],language(svc.db))
+                    elif op=="metadata_list":result=lm.listing(svc,rid,args.get("target_kind"),args.get("locale"),args.get("pending",True),args.get("limit",50),args.get("offset",0))
+                    else:result=lm.put(svc,rid,args["target_kind"],args["target_id"],args["expected_basis"],args["localized"],args.get("actor","authorized-reviewer"))
                 elif op=="graph_resolution_list":
                     from . import graph_resolution
                     result=graph_resolution.listing(svc,rid,args.get("limit",100),args.get("offset",0),args.get("unresolved",True))

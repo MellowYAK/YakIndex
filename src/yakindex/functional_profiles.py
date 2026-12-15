@@ -14,7 +14,7 @@ CHANNELS={"GUI","CLI","API","MCP","SERVICE","LIBRARY","OTHER"}
 def encode(v):return json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(",",":"))
 def validate(c,rid,value,asset_ids):
     if value is None:return {}
-    if not isinstance(value,dict) or set(value)-set(TEXT+LIST+("aliases_by_language",)):raise ValueError("INVALID_FUNCTIONAL_PROFILE")
+    if not isinstance(value,dict) or set(value)-set(TEXT+LIST+("aliases_by_language","localized")):raise ValueError("INVALID_FUNCTIONAL_PROFILE")
     for k in TEXT:
         if k in value and (not isinstance(value[k],str) or len(value[k])>4000):raise ValueError("INVALID_FUNCTIONAL_PROFILE")
     for k in LIST:
@@ -34,6 +34,11 @@ def validate(c,rid,value,asset_ids):
     if not isinstance(aliases,dict) or len(aliases)>20:raise ValueError("INVALID_FUNCTIONAL_ALIASES")
     for k,v in aliases.items():
         if not isinstance(k,str) or len(k)>20 or not isinstance(v,list) or len(v)>20 or any(not isinstance(x,str) or len(x)>200 for x in v):raise ValueError("INVALID_FUNCTIONAL_ALIASES")
+    if "localized" in value:
+        from .deep_review import validate_locale,LANGS
+        localized=value["localized"]
+        if not isinstance(localized,dict) or not localized or not set(localized)<=LANGS:raise ValueError("INVALID_LOCALIZED_METADATA")
+        for v in localized.values():validate_locale(v)
     if len(encode(value))>24000:raise ValueError("INVALID_FUNCTIONAL_PROFILE")
     return value
 

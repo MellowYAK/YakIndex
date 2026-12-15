@@ -145,6 +145,18 @@ def build(access):
     @register()
     def yakindex_catalog_review(root_id:str,annotation_ids:list[str],decision:str,actor:str="authorized-reviewer")->dict:return access.call("catalog_review",root_id,annotation_ids=annotation_ids,decision=decision,actor=actor)
     @register()
+    def yakindex_metadata_get(root_id:str,target_kind:str,target_id:str)->dict:
+        """Original metadata, actual reviewed localizations, missing locales and exact content basis."""
+        return access.call("metadata_get",root_id,target_kind=target_kind,target_id=target_id)
+    @register()
+    def yakindex_metadata_list(root_id:str,target_kind:str|None=None,locale:str|None=None,pending:bool=True,limit:int=50,offset:int=0)->dict:
+        """List current assets, capabilities, Brain ideas or inventory requiring localized metadata."""
+        return access.call("metadata_list",root_id,target_kind=target_kind,locale=locale,pending=pending,limit=limit,offset=offset)
+    @register()
+    def yakindex_metadata_put(root_id:str,target_kind:str,target_id:str,expected_basis:str,localized:dict,actor:str="authorized-reviewer")->dict:
+        """Record reviewed localized titles, descriptions, tags and aliases; retain the original."""
+        return access.call("metadata_put",root_id,target_kind=target_kind,target_id=target_id,expected_basis=expected_basis,localized=localized,actor=actor)
+    @register()
     def yakindex_graph_resolution_list(root_id:str,limit:int=100,offset:int=0,unresolved:bool=True)->dict:
         """Inspect scoped original graph endpoints and evidence-based resolution or remaining reasons."""
         return access.call("graph_resolution_list",root_id,limit=limit,offset=offset,unresolved=unresolved)
