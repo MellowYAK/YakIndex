@@ -34,7 +34,7 @@ def _backup_roots(s):
             _no_links(manifest)
             doc=json.loads(manifest.read_text(encoding="utf-8"))
             values=doc.get("objects")
-            if doc.get("format")!=1 or not isinstance(values,list) or not all(valid_hash(h) for h in values):
+            if doc.get("format") not in {1,2} or not isinstance(values,list) or not all(valid_hash(h) for h in values):
                 raise ValueError("GC_BACKUP_MANIFEST_INVALID")
             protected.update(values)
         elif stat.S_ISREG(st.st_mode) and p.suffix==".sqlite3":

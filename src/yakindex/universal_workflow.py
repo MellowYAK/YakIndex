@@ -91,10 +91,10 @@ def listing(s,rid,limit=50,offset=0):
     return {"items":rows[:limit],"next_cursor":offset+limit if len(rows)>limit else None}
 def finalize(s,rid,role,wid,expected_revision):
     if RANK[role]<2:raise ValueError("Operation outside granted role")
-    data=status(s,rid,role,wid)
-    if data["state"]!="READY_TO_FINALIZE" or data["basis"]!=expected_revision:raise ValueError("Workflow incomplete or stale")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
     try:
+        data=status(s,rid,role,wid)
+        if data["state"]!="READY_TO_FINALIZE" or data["basis"]!=expected_revision:raise ValueError("Workflow incomplete or stale")
         if semantics.revision(s,rid)!=expected_revision:raise ValueError("STALE basis")
         w=row(s,rid,wid)
         if w["finalized_at"]:raise ValueError("Workflow already finalized")

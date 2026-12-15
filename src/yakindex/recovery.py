@@ -217,7 +217,31 @@ def write(c,base,rel,target_hash,mode,expected,expected_mode):
         if inspect_file(base,rel)[:2]!=(expected,expected_mode):raise ValueError("Concurrent change: "+rel)
         os.replace(tmp,path_at(base,rel))
     finally:Path(tmp).unlink(missing_ok=True)
+def restore_lock(s,rid):
+    from contextlib import contextmanager
+    @contextmanager
+    def acquire():
+        s.root(rid)
+        path=s.db.parent/(s.db.name+".restore-"+rid+".lock")
+        with path.open("a+b") as stream:
+            if os.name=="nt":
+                import msvcrt
+                stream.seek(0,os.SEEK_END)
+                if not stream.tell():stream.write(b"0");stream.flush()
+                stream.seek(0)
+                try:msvcrt.locking(stream.fileno(),msvcrt.LK_NBLCK,1)
+                except OSError:raise ValueError("Restore already running")
+            else:
+                import fcntl
+                try:fcntl.flock(stream.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except OSError:raise ValueError("Restore already running")
+            yield
+    return acquire()
+
 def restore(s,rid,cid,paths,confirmation):
+    with restore_lock(s,rid):return _restore(s,rid,cid,paths,confirmation)
+
+def _restore(s,rid,cid,paths,confirmation):
     if not isinstance(paths,list) or not paths:raise ValueError("Explicit paths required")
     c=s.conn;c.execute("BEGIN IMMEDIATE")
     try:
@@ -264,6 +288,9 @@ def inspect_restore(s,rid,restore_id):
     return data
 
 def reconcile_restore(s,rid,restore_id,confirmation):
+    with restore_lock(s,rid):return _reconcile_restore(s,rid,restore_id,confirmation)
+
+def _reconcile_restore(s,rid,restore_id,confirmation):
     c=s.conn;c.execute("BEGIN IMMEDIATE")
     try:
         data=inspect_restore(s,rid,restore_id)

@@ -5,7 +5,8 @@ from . import semantics,catalog,graph,jobs
 def audit(s,rid,limit=4):
     if not isinstance(limit,int) or not 1<=limit<=8:raise ValueError("limit must be 1..8")
     c=s.conn
-    c.execute("BEGIN")
+    own_transaction=not c.in_transaction
+    if own_transaction:c.execute("BEGIN")
     try:
         basis=semantics.revision(s,rid)
         st=s.status(rid)
@@ -75,8 +76,11 @@ def audit(s,rid,limit=4):
         if result["next_action"] is None and cov["gaps"]:
             result["next_action"]={**cov["gaps"][0]["next_action"],"reason":cov["gaps"][0]["reason"]}
         result["recovery"]=st["recovery"]
-        c.commit();return result
-    except BaseException:c.rollback();raise
+        if own_transaction:c.commit()
+        return result
+    except BaseException:
+        if own_transaction:c.rollback()
+        raise
 
 def prepare(s,rid,limit=4,request_key=None,defer=False,job_id=None):
     if not isinstance(limit,int) or not 1<=limit<=8:raise ValueError("limit must be 1..8")
