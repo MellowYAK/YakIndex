@@ -41,8 +41,10 @@ def token(c,rid,basis):
     # In addition to source revision, bind pages to append-only semantic and
     # planning events. Volatile activity is explicitly a fresh observation.
     rows=[basis]
-    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session","request_audit"):
+    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session"):
         rows.append(tuple(c.execute("SELECT count(*),coalesce(max(rowid),0) FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
+    for table,field in (("future_feature","revision"),("asset_annotation","reviewed_at"),("proposal","reviewed_at"),("work_session","finalized_at"),("analysis_batch","heartbeat_at"),("index_job","finished_at")):
+        rows.append(tuple(c.execute("SELECT count(*),max("+field+") FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
     rows.append(tuple(c.execute("SELECT count(*),coalesce(max(e.rowid),0) FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=?",(rid,)).fetchone()))
     return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
 def version_identity(c,rid,kind):
@@ -84,7 +86,7 @@ def metrics(s,rid):
     except (ValueError,TypeError):scan={}
     jobs=[dict(r) for r in c.execute("SELECT state,count(*) AS count FROM index_job WHERE root_id=? GROUP BY state",(rid,))]
     return {"request_counts":request,"jobs":jobs,"latest_scan":{k:scan.get(k) for k in ("observed","counts","hash_stats","dependency_stats","semantic_delta","graph")},"batches":c.execute("SELECT count(*) FROM analysis_batch WHERE root_id=?",(rid,)).fetchone()[0],"proposals":c.execute("SELECT count(*) FROM proposal WHERE root_id=?",(rid,)).fetchone()[0],"scope":"RETAINED_METADATA_ONLY","response_measurement":"SERIALIZED_JSON_BYTES_NOT_WIRE_BYTES","source_measurement":"EXPLICIT_FILE_READ_BYTES","token_telemetry":"NOT_OBSERVED"}
-def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None):
+def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None,expected_token=None):
     root=dict(s.root(rid));c=s.conn;limit=min(100,max(1,int(limit)));offset=max(0,int(offset))
     if section is not None and section not in SECTIONS:raise ValueError("Invalid handoff section")
     if not section and offset:raise ValueError("Pagination requires section")
@@ -92,9 +94,11 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
     try:
         audit=universal_workflow.status(s,rid,role,limit=4);basis=audit["basis_revision"]
         if expected_revision is not None and expected_revision!=basis:raise ValueError("STALE handoff revision")
+        stamp=token(c,rid,basis)
+        if expected_token is not None and expected_token!=stamp:raise ValueError("STALE handoff context")
         g=c.execute("SELECT revision,commit_id,branch,scanned_at FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
         project=c.execute("SELECT id,name,repo_identity FROM project WHERE id=?",(root["project_id"],)).fetchone()
-        result={"schema":SCHEMA,"generated_at":now(),"snapshot_only":True,"is_backup":False,"execution_authorized":False,"root":root,"project":dict(project),"source_identity":dict(g) if g else None,"installed_identity":version_identity(c,rid,"DEPLOYMENT"),"active_identity":version_identity(c,rid,"ACTIVATION"),"basis_revision":basis,"basis_token":token(c,rid,basis),"role":role,"scope":[rid],"workflow_id":audit["workflow_id"],"state":audit["state"],"blocker":audit["blocker"],"next_action":audit["next_action"],"can_continue":audit["can_continue"],"coverage":audit["functional_coverage"],"technical":audit["technical"],"recovery":audit["recovery"],"brain_counts":audit["project_brain"]["counts"],"ledger_gaps":audit["ledger_gaps"],"inventory_manifest":audit["inventory_manifest"],"metrics":metrics(s,rid),"image_bytes_included":False,"evidence_bytes_included":False,"request_id":current_request.get()}
+        result={"schema":SCHEMA,"generated_at":now(),"snapshot_only":True,"is_backup":False,"execution_authorized":False,"root":root,"project":dict(project),"source_identity":dict(g) if g else None,"installed_identity":version_identity(c,rid,"DEPLOYMENT"),"active_identity":version_identity(c,rid,"ACTIVATION"),"basis_revision":basis,"basis_token":stamp,"role":role,"scope":[rid],"workflow_id":audit["workflow_id"],"state":audit["state"],"blocker":audit["blocker"],"next_action":audit["next_action"],"can_continue":audit["can_continue"],"coverage":audit["functional_coverage"],"technical":audit["technical"],"recovery":audit["recovery"],"brain_counts":audit["project_brain"]["counts"],"ledger_gaps":audit["ledger_gaps"],"inventory_manifest":audit["inventory_manifest"],"metrics":metrics(s,rid),"image_bytes_included":False,"evidence_bytes_included":False,"request_id":current_request.get()}
         from .onboarding import instructions
         result["agent_protocol"]=instructions()
         result["purpose"]=None

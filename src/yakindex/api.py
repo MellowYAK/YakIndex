@@ -47,6 +47,22 @@ def create_app(db,token,port=8765,ui_dir=None):
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
         return response
+    @app.get("/api/v1/preferences")
+    def ui_preferences():
+        from .preferences import language
+        return {"language":language(db)}
+    @app.post("/api/v1/preferences")
+    def update_preferences(body:dict):
+        from .preferences import set_language
+        try:return set_language(db,body.get("language"))
+        except ValueError:raise HTTPException(400,"INVALID_LANGUAGE")
+    @app.get("/api/v1/connection")
+    def connection_status():
+        from .mcp_control import status
+        from . import __version__
+        m=status(db)
+        # No secrets, raw config, access token or other filesystem locations.
+        return {"engine_version":__version__,"mcp":{k:m.get(k) for k in ("state","version","role","roots","auth_mode","transport_profile","url","public_url")},"contract_compatibility":"CLIENT_CATALOG_UNOBSERVED","discovery_operation":"yakindex_discovery"}
     @app.get("/api/v1/ports")
     def port_status():
         from .ports import snapshot

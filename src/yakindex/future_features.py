@@ -266,9 +266,26 @@ def suggest(s,rid,query="",limit=10):
     suggestions.sort(key=lambda x:(bool(x["blockers"]),rank.get(x["priority"],4),x["feature_id"]))
     return {"similar_features":candidates(s.conn,rid,query,limit),"candidate_links":code_candidates(s,rid,query,limit),"roadmap":plan,"recommendations":suggestions[:limit],"coverage_gaps":gaps["gaps"],"rejected_ideas_are_not_recommended":True,"automatic_development":False,"mode":"LOCAL_CONTEXT_ONLY","ai_generated":False}
 
+def import_preview(s,rid,items,source_ref=""):
+    s.root(rid)
+    if not isinstance(items,list) or not items or len(items)>100:raise ValueError("FEATURE_IMPORT_ITEMS_REQUIRED")
+    text(source_ref)
+    rows=[];seen=set()
+    for item in items:
+        if not isinstance(item,dict) or set(item)-{"original","title","priority","source_ref"}:raise ValueError("FEATURE_INVALID_IMPORT_ITEM")
+        original=text(item.get("original"),True)
+        title=text(item["title"],True,240) if item.get("title") is not None else None
+        priority=item.get("priority","UNSPECIFIED")
+        if priority not in PRIORITIES:raise ValueError("FEATURE_INVALID_PRIORITY")
+        ref=text(item.get("source_ref",source_ref))
+        key=normalize(original)
+        rows.append({"original":original,"title":title,"priority":priority,"source_ref":ref,"duplicates":candidates(s.conn,rid,original,5),"duplicate_in_document":key in seen})
+        seen.add(key)
+    return {"items":rows,"count":len(rows),"automatic_development":False,"execution_authorized":False,"requires_explicit_import":True}
+
 def import_ideas(s,rid,items,source_ref="",actor="external-client"):
     """Explicit extracted ideas only; duplicate review is preserved per item."""
-    if not isinstance(items,list) or not items:raise ValueError("FEATURE_IMPORT_ITEMS_REQUIRED")
+    if not isinstance(items,list) or not items or len(items)>100:raise ValueError("FEATURE_IMPORT_ITEMS_REQUIRED")
     text(source_ref)
     for item in items:
         if not isinstance(item,dict) or set(item)-{"original","title","priority","source_ref"}:
