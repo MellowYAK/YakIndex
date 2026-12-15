@@ -9,7 +9,8 @@ import tempfile
 import time
 from .inventory import protected
 
-ENGINE = "graphifyy==0.9.129"
+from . import graph_resolution
+ENGINE = "graphifyy==0.9.129:"+graph_resolution.VERSION
 LIMITATION = "Static extraction only; dynamic/unresolved calls may be absent, never interpreted as verified absence."
 SCHEMA = """
 CREATE TABLE graph_attempt(root_id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,detail TEXT NOT NULL,PRIMARY KEY(root_id,revision));
@@ -41,7 +42,7 @@ def _checked_bytes(root, row):
 
 def refresh(c, db, rid, root, rev, rows):
     sources=[r for r in rows if r["kind"]=="source" and r["status"]!="deleted"]
-    fp=fingerprint(sources)
+    fp=hashlib.sha256((fingerprint(sources)+graph_resolution.manifest_fingerprint(c,rid)).encode()).hexdigest()
     head=c.execute("SELECT * FROM graph_head WHERE root_id=?",(rid,)).fetchone()
     def attempt(state,detail):
         c.execute("INSERT INTO graph_attempt VALUES(?,?,?,?)",(rid,rev,state,json.dumps(detail)))
@@ -69,6 +70,7 @@ def refresh(c, db, rid, root, rev, rows):
             if result["failed_sources"]:
                 raise RuntimeError("Graphify failed on "+str(len(result["failed_sources"]))+" sources")
             nodes=result["nodes"];edges=result["edges"]
+            resolution_stats=graph_resolution.resolve(c,rid,snap,included,nodes,edges)
             # A snapshot can be published only after all graph rows validate.
             ids={n["id"] for n in nodes}
             if len(ids)!=len(nodes): raise ValueError("Duplicate graph node IDs")
@@ -83,7 +85,7 @@ def refresh(c, db, rid, root, rev, rows):
             for i,e in enumerate(edges):
                 c.execute("INSERT INTO graph_edge VALUES(?,?,?,?,?,?)",(rid,i,e["source"],e["target"],e["relation"],json.dumps(e,ensure_ascii=True)))
             c.execute("INSERT INTO graph_head VALUES(?,?,?,?) ON CONFLICT(root_id) DO UPDATE SET revision=excluded.revision,fingerprint=excluded.fingerprint,engine=excluded.engine",(rid,rev,fp,ENGINE))
-            detail={"graph_revision":rev,"nodes":len(nodes),"edges":len(edges),"seconds":round(time.perf_counter()-start,3),"peak_working_set_bytes":result.get("peak_working_set_bytes"),"cache_report":next((line.strip() for line in proc.stdout.splitlines() if "AST cache:" in line),None),"skipped_sources":len(result["skipped_sources"]),"unknown_endpoints":sum(e["source"] not in ids or e["target"] not in ids for e in edges),"limitation":LIMITATION}
+            detail={**resolution_stats,"graph_revision":rev,"nodes":len(nodes),"edges":len(edges),"seconds":round(time.perf_counter()-start,3),"peak_working_set_bytes":result.get("peak_working_set_bytes"),"cache_report":next((line.strip() for line in proc.stdout.splitlines() if "AST cache:" in line),None),"skipped_sources":len(result["skipped_sources"]),"unknown_endpoints":sum(e["source"] not in ids or e["target"] not in ids for e in edges),"limitation":LIMITATION}
         c.execute("RELEASE graph_publish")
         return attempt("published",detail)
     except Exception as exc:
@@ -131,14 +133,17 @@ def explore(s,rid,node_id=None,limit=100,view="code",depth=1,direction="both",ta
         rows=c.execute("SELECT * FROM graph_node WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap+1)).fetchall();cut=len(rows)>cap
         for r in rows[:cap]:
             d=json.loads(r["data"]);path=r["source_file"] or "";label=r["label"]
-            kind="file" if path and label==Path(path).name else "symbol"
+            kind=d.get("resolution_kind") or ("file" if path and label==Path(path).name else "symbol")
             nodes[r["id"]]={**d,"id":r["id"],"label":label,"kind":kind,"asset_id":r["asset_id"],"language":language(path),"group":path.rsplit("/",1)[0] if "/" in path else "", "source_file":path}
         rows=c.execute("SELECT * FROM graph_edge WHERE root_id=? ORDER BY ordinal LIMIT ?",(rid,cap+1)).fetchall();cut=cut or len(rows)>cap
         for r in rows[:cap]:
             d=json.loads(r["data"]);edges.append({**d,"id":"ast:"+str(r["ordinal"]),"source":r["source"],"target":r["target"],"relation":r["relation"]})
         for e in edges:
             for ident in (e["source"],e["target"]):
-                if ident not in nodes:nodes[ident]={"id":ident,"label":ident,"kind":"unresolved","source_file":None,"unresolved_reason":"UNKNOWN","resolution_candidates":["EXTERNAL_LIBRARY","DYNAMIC_CALL","MISSING_SYMBOL","PARSER_LIMITATION","RUNTIME_RESOLUTION","EXCLUDED_FILE"]}
+                if ident not in nodes:
+                    side="source" if ident==e["source"] else "target"
+                    resolution=e.get("resolution",{}).get(side,{})
+                    nodes[ident]={"id":ident,"label":ident,"kind":"unresolved","source_file":None,"unresolved_reason":resolution.get("reason","UNKNOWN"),"resolution_evidence":resolution.get("evidence",{})}
     else:
         def link(a,b,rel,**extra):edges.append({"id":"semantic:"+a+":"+b+":"+rel,"source":a,"target":b,"relation":rel,"confidence":"RECORDED_MAPPING",**extra})
         for r in c.execute("SELECT * FROM component WHERE root_id=? ORDER BY id LIMIT ?",(rid,cap)):

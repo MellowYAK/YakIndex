@@ -145,6 +145,10 @@ def build(access):
     @register()
     def yakindex_catalog_review(root_id:str,annotation_ids:list[str],decision:str,actor:str="authorized-reviewer")->dict:return access.call("catalog_review",root_id,annotation_ids=annotation_ids,decision=decision,actor=actor)
     @register()
+    def yakindex_graph_resolution_list(root_id:str,limit:int=100,offset:int=0,unresolved:bool=True)->dict:
+        """Inspect scoped original graph endpoints and evidence-based resolution or remaining reasons."""
+        return access.call("graph_resolution_list",root_id,limit=limit,offset=offset,unresolved=unresolved)
+    @register()
     def yakindex_review_units_list(root_id:str,asset_id:str|None=None,pending:bool=True,limit:int=50,offset:int=0)->dict:
         """List current hash-bound function, branch and syntax review units."""
         return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset)
