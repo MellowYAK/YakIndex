@@ -3,6 +3,9 @@ import time,uuid,os
 from datetime import datetime,timezone,timedelta
 from contextvars import ContextVar
 current_request=ContextVar("yakindex_request_id",default=None)
+source_read_bytes=ContextVar("yakindex_source_read_bytes",default=0)
+def record_source_bytes(n):
+    source_read_bytes.set(source_read_bytes.get()+max(0,int(n)))
 
 from .workspace import uid,now
 
@@ -47,7 +50,10 @@ def begin(db,op,rid,role,channel):
     finally:c.close()
     return ident,start
 
-def finish(db,ident,start,result,failed=False):
+def finish(db,ident,start,result,failed=False,read_bytes=0):
+    import json
+    try:response_bytes=len(json.dumps(result,ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+    except (TypeError,ValueError):response_bytes=None
     from .storage import connect
     data=result.get("data")
     data=data if isinstance(data,dict) else {}
@@ -55,9 +61,9 @@ def finish(db,ident,start,result,failed=False):
     batch=identifier(data.get("batch_id"))
     c=connect(db)
     try:
-        with c:c.execute("UPDATE request_audit SET finished_at=?,duration_ms=?,state=?,error_code=?,basis_revision=?,job_id=?,batch_id=? WHERE id=?",
+        with c:c.execute("UPDATE request_audit SET finished_at=?,duration_ms=?,state=?,error_code=?,basis_revision=?,job_id=?,batch_id=?,response_json_bytes=?,source_read_bytes=? WHERE id=?",
             (now(),round((time.monotonic()-start)*1000), "ERROR" if failed or result.get("status")!="ok" else "COMPLETE",
-             "INTERNAL_ERROR" if failed else code_for(result),result.get("basis_revision"),job,batch,ident))
+             "INTERNAL_ERROR" if failed else code_for(result),result.get("basis_revision"),job,batch,response_bytes,read_bytes,ident))
         with c:prune(c)
     finally:c.close()
 

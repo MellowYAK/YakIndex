@@ -29,7 +29,7 @@ def connect(db):
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA journal_mode=WAL")
-    if c.execute("PRAGMA user_version").fetchone()[0]==21:return c
+    if c.execute("PRAGMA user_version").fetchone()[0]==22:return c
     c.execute("BEGIN IMMEDIATE")
     try:
         version=c.execute("PRAGMA user_version").fetchone()[0]
@@ -145,7 +145,12 @@ def connect(db):
             c.execute("CREATE TABLE work_session_feature(session_id TEXT NOT NULL REFERENCES work_session(id),feature_id TEXT NOT NULL REFERENCES future_feature(id),PRIMARY KEY(session_id,feature_id))")
             c.execute("PRAGMA user_version=21")
             version=21
-        if version!=21:
+        if version==21:
+            c.execute("ALTER TABLE request_audit ADD COLUMN response_json_bytes INTEGER")
+            c.execute("ALTER TABLE request_audit ADD COLUMN source_read_bytes INTEGER")
+            c.execute("PRAGMA user_version=22")
+            version=22
+        if version!=22:
             raise ValueError("Unsupported database schema")
         c.commit()
     except BaseException:

@@ -1,0 +1,119 @@
+"""Canonical, bounded, root-scoped handoff. No source bytes, credentials or execution authority."""
+import json,hashlib,re
+from collections import Counter
+from .workspace import now
+from . import universal_workflow,ledger,graph
+from .request_audit import current_request
+
+SCHEMA="yakindex.project-handoff/2"
+# SQL fragments are internal constants, never supplied by a client.
+SECTIONS={
+    "assets":("SELECT id,path,kind,sha256,size,status,revision FROM asset WHERE root_id=? ORDER BY path,id","files_list"),
+    "components":("SELECT id,name,responsibility FROM component WHERE root_id=? ORDER BY name,id","capabilities_list"),
+    "capabilities":("SELECT id,component_id,parent_id,name,behavior,expected,semantic_state FROM capability WHERE root_id=? ORDER BY name,id","capability_get"),
+    "versions":("SELECT v.* FROM capability_version v JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY v.rowid DESC","version_history"),
+    "evidence":("SELECT e.id,e.version_id,e.trust,e.check_name,e.result,e.artifact_sha256,e.recorded_at,p.kind AS evidence_kind,p.commit_id FROM evidence e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id LEFT JOIN evidence_provenance p ON p.evidence_id=e.id AND p.root_id=k.root_id WHERE k.root_id=? ORDER BY e.rowid DESC","evidence_search"),
+    "defects":("SELECT d.* FROM defect d JOIN capability k ON k.id=d.capability_id WHERE k.root_id=? ORDER BY d.rowid DESC","version_history"),
+    "repairs":("SELECT r.* FROM repair r JOIN defect d ON d.id=r.defect_id JOIN capability k ON k.id=d.capability_id WHERE k.root_id=? ORDER BY r.rowid DESC","version_history"),
+    "dependencies":("SELECT id,kind,ecosystem,scope,name,fingerprint,state FROM project_record WHERE root_id=? ORDER BY kind,name,id","inventory_list"),
+    "checkpoints":("SELECT id,version_id,label,kind,created_at FROM source_checkpoint WHERE root_id=? ORDER BY rowid DESC","checkpoint_compare"),
+    "batches":("SELECT id,basis,state,created_at,lease_generation,lease_expires_at,heartbeat_at,attempt,request_id FROM analysis_batch WHERE root_id=? ORDER BY rowid DESC","analysis_list"),
+    "proposals":("SELECT id,batch_id,state,created_at,reviewed_at FROM proposal WHERE root_id=? ORDER BY rowid DESC","analysis_list"),
+    "jobs":("SELECT id,state,created_at,started_at,finished_at,lease_generation,lease_expires_at,heartbeat_at,attempt,request_id,basis_revision FROM index_job WHERE root_id=? ORDER BY rowid DESC","job_status"),
+    "workflows":("SELECT id,initial_basis,job_id,created_at,finalized_at,final_basis FROM work_session WHERE root_id=? ORDER BY rowid DESC","work_audit"),
+    "features":("SELECT id FROM future_feature WHERE root_id=? ORDER BY number,id","feature_get"),
+    "changes":("SELECT h.asset_id,h.revision,h.path,h.sha256,h.status,h.event,h.observed_at FROM asset_history h JOIN asset a ON a.id=h.asset_id WHERE a.root_id=? ORDER BY h.revision DESC,h.asset_id","asset_history"),
+    "images":("SELECT id,feature_id,name,mime,sha256,length(content) AS size,created_at FROM feature_image WHERE root_id=? ORDER BY rowid DESC","feature_image_read")
+}
+def safe_text(value):
+    if not isinstance(value,str):return value
+    # Do not serialize obvious credential-bearing strings. User content remains data,
+    # not instructions. Never include raw config, request bodies or artifact contents.
+    value=re.sub(r"(?i)(https?://)[^/\s@]+:[^/\s@]+@",r"\1[redacted]@",value)
+    value=re.sub(r"(?i)\b(token|password|api[_-]?key|secret|authorization)\s*[:=]\s*[^\s,;]+",r"\1=[redacted]",value)
+    value=re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+","Bearer [redacted]",value)
+    return value
+def sanitize(x):
+    if isinstance(x,dict):return {k:sanitize(v) for k,v in x.items() if k not in {"lease_owner","request_key","token","password","secret","api_key","credential","content"}}
+    if isinstance(x,list):return [sanitize(v) for v in x]
+    return safe_text(x)
+def token(c,rid,basis):
+    # In addition to source revision, bind pages to append-only semantic and
+    # planning events. Volatile activity is explicitly a fresh observation.
+    rows=[basis]
+    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session","request_audit"):
+        rows.append(tuple(c.execute("SELECT count(*),coalesce(max(rowid),0) FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
+    rows.append(tuple(c.execute("SELECT count(*),coalesce(max(e.rowid),0) FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=?",(rid,)).fetchone()))
+    return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
+def version_identity(c,rid,kind):
+    r=c.execute("""SELECT p.commit_id,p.observed_at,p.metadata,e.version_id FROM evidence_provenance p JOIN evidence e ON e.id=p.evidence_id WHERE p.root_id=? AND p.kind=? AND e.trust='LOCAL_OBSERVATION' ORDER BY p.rowid DESC LIMIT 1""",(rid,kind)).fetchone()
+    if not r:return {"state":"NOT_OBSERVED_FOR_PROJECT"}
+    data=json.loads(r["metadata"])
+    return {"state":"LAST_RECORDED_OBSERVATION","commit_id":r["commit_id"],"observed_at":r["observed_at"],"version_id":r["version_id"],"version":data.get("version"),"current_activation_confirmed":False}
+def page(s,rid,section,limit,offset,expanded):
+    from . import future_features
+    sql,operation=SECTIONS[section]
+    c=s.conn
+    rows=[dict(r) for r in c.execute(sql+" LIMIT ? OFFSET ?",(rid,limit+1,offset))]
+    more=len(rows)>limit;rows=rows[:limit]
+    if section=="features":
+        out=[]
+        for row in rows:
+            f=future_features.get(s,rid,row["id"])
+            if not expanded:
+                f={k:f.get(k) for k in ("id","number","title","state","priority","requirements","implementation","images","decision","revision","merged_into")}
+            elif expanded:
+                f["history"]=future_features.history(s,rid,row["id"],limit=limit,offset=0)
+            out.append(f)
+        rows=out
+    elif section=="versions":
+        for v in rows:
+            v["states"]=ledger._state(c,v["id"]);v["source_status"]=ledger.source_status(c,rid,v)
+            v["source_basis"]=json.loads(v["source_basis"])
+            if not expanded:
+                for k in ("behavior","expected","changes","limitations"):v.pop(k,None)
+    elif section=="capabilities" and expanded:
+        from .functional_profiles import capability
+        for item in rows:item["profile"]=capability(c,rid,item["id"])
+    return {"items":sanitize(rows),"next_cursor":offset+limit if more else None,"more_operation":operation,"section":section}
+def metrics(s,rid):
+    c=s.conn
+    request=[dict(r) for r in c.execute("""SELECT channel,state,count(*) AS count,coalesce(sum(duration_ms),0) AS duration_ms,coalesce(sum(response_json_bytes),0) AS response_json_bytes,coalesce(sum(source_read_bytes),0) AS source_read_bytes FROM request_audit WHERE root_id=? AND operation NOT IN ('feature_handoff','project_overview') GROUP BY channel,state ORDER BY channel,state""",(rid,))]
+    latest=c.execute("SELECT result FROM index_job WHERE root_id=? AND state IN ('COMPLETE','PARTIAL') ORDER BY rowid DESC LIMIT 1",(rid,)).fetchone()
+    try:scan=json.loads(latest[0]) if latest and latest[0] else {}
+    except (ValueError,TypeError):scan={}
+    jobs=[dict(r) for r in c.execute("SELECT state,count(*) AS count FROM index_job WHERE root_id=? GROUP BY state",(rid,))]
+    return {"request_counts":request,"jobs":jobs,"latest_scan":{k:scan.get(k) for k in ("observed","counts","hash_stats","dependency_stats","semantic_delta","graph")},"batches":c.execute("SELECT count(*) FROM analysis_batch WHERE root_id=?",(rid,)).fetchone()[0],"proposals":c.execute("SELECT count(*) FROM proposal WHERE root_id=?",(rid,)).fetchone()[0],"scope":"RETAINED_METADATA_ONLY","response_measurement":"SERIALIZED_JSON_BYTES_NOT_WIRE_BYTES","source_measurement":"EXPLICIT_FILE_READ_BYTES","token_telemetry":"NOT_OBSERVED"}
+def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None):
+    root=dict(s.root(rid));c=s.conn;limit=min(100,max(1,int(limit)));offset=max(0,int(offset))
+    if section is not None and section not in SECTIONS:raise ValueError("Invalid handoff section")
+    if not section and offset:raise ValueError("Pagination requires section")
+    c.execute("BEGIN")
+    try:
+        audit=universal_workflow.status(s,rid,role,limit=4);basis=audit["basis_revision"]
+        if expected_revision is not None and expected_revision!=basis:raise ValueError("STALE handoff revision")
+        g=c.execute("SELECT revision,commit_id,branch,scanned_at FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
+        project=c.execute("SELECT id,name,repo_identity FROM project WHERE id=?",(root["project_id"],)).fetchone()
+        result={"schema":SCHEMA,"generated_at":now(),"snapshot_only":True,"is_backup":False,"execution_authorized":False,"root":root,"project":dict(project),"source_identity":dict(g) if g else None,"installed_identity":version_identity(c,rid,"DEPLOYMENT"),"active_identity":version_identity(c,rid,"ACTIVATION"),"basis_revision":basis,"basis_token":token(c,rid,basis),"role":role,"scope":[rid],"workflow_id":audit["workflow_id"],"state":audit["state"],"blocker":audit["blocker"],"next_action":audit["next_action"],"can_continue":audit["can_continue"],"coverage":audit["functional_coverage"],"technical":audit["technical"],"recovery":audit["recovery"],"brain_counts":audit["project_brain"]["counts"],"ledger_gaps":audit["ledger_gaps"],"inventory_manifest":audit["inventory_manifest"],"metrics":metrics(s,rid),"image_bytes_included":False,"evidence_bytes_included":False,"request_id":current_request.get()}
+        from .onboarding import instructions
+        result["agent_protocol"]=instructions()
+        result["purpose"]=None
+        result["architecture"]={"components_are_recorded_mappings":True,"graph":graph.status(c,rid)}
+        folders=Counter()
+        for row in c.execute("SELECT path FROM asset WHERE root_id=? AND status='present'",(rid,)):
+            folders[row[0].rsplit("/",1)[0] if "/" in row[0] else "."]+=1
+        result["folders"]={"items":[{"path":p,"files":n} for p,n in sorted(folders.items())[:limit]],"total":len(folders)}
+        selected=[section] if section else list(SECTIONS)
+        result["sections"]={k:page(s,rid,k,limit,offset if section else 0,expanded) for k in selected}
+        c.commit();return sanitize(result)
+    except BaseException:c.rollback();raise
+
+def markdown(doc):
+    # Render the exact same canonical data, including machine keys and refs.
+    lines=["# YakIndex HANDOFF","","> Data snapshot only. Not a backup or authorization to execute.",""]
+    for key,value in doc.items():
+        if key=="sections":continue
+        lines.extend(["## "+key,"","~~~~json",json.dumps(value,ensure_ascii=False,indent=2),"~~~~",""])
+    for key,value in doc["sections"].items():
+        lines.extend(["## "+key,"","~~~~json",json.dumps(value,ensure_ascii=False,indent=2),"~~~~",""])
+    return "\n".join(lines)

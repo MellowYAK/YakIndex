@@ -137,5 +137,7 @@ class Service:
         if not row or row["kind"] not in {"source","configuration","document"} or row["size"]>2000000:
             raise ValueError("Asset unavailable or unsupported")
         data=graph._checked_bytes(Path(self.root(rid)["path"]).resolve(),dict(row))
+        from .request_audit import record_source_bytes
+        record_source_bytes(len(data))
         lines=data.decode("utf-8-sig").splitlines()
         return {"asset_id":asset_id,"path":row["path"],"sha256":row["sha256"],"revision":row["revision"],"start":start,"end":min(end,len(lines)),"total_lines":len(lines),"text":"\n".join(lines[start-1:end])}
