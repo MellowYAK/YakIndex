@@ -23,7 +23,7 @@ def main():
     py=str(Path(a.python).resolve()) if Path(a.python).exists() else a.python
     if subprocess.check_output([py,"-c","import sys;print('.'.join(map(str,sys.version_info[:2])))"],text=True).strip()!="3.12":raise ValueError("Python 3.12 required")
     target=(a.install_dir or default_dir(version)).resolve()
-    data_root=Path(os.environ.get("LOCALAPPDATA",Path.home()/".local"/"share"))/"YakIndex" if os.name=="nt" else Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local"/"share"))/"YakIndex"
+    data_root=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local"))/"YakIndex" if os.name=="nt" else Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local"/"share"))/"YakIndex"
     if target.is_relative_to(data_root.resolve()) or data_root.resolve().is_relative_to(target):raise ValueError("Installation must be separate from application data")
     if a.db is not None and a.db.resolve().is_relative_to(target):raise ValueError("Database inside installation")
     target.mkdir(parents=True,exist_ok=False)

@@ -1,6 +1,6 @@
 # YakIndex
 
-Standalone local-first project intelligence, development preview **0.1.0a9**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
+Standalone local-first project intelligence, release candidate **0.1.0a35**. Windows and Linux are mandatory targets, one Python engine, SQLite database, React browser UI and external MCP interface. No MellowYak, MellowCodex, Guard, Qt or model runtime dependency.
 
 ## Install
 
@@ -12,20 +12,20 @@ Extract the cross-platform release ZIP. Python 3.12 x64 (including venv/pip) and
 Windows PowerShell (installation creates a per-user YakIndex desktop shortcut unless `-NoShortcut` is supplied):
 ```powershell
 .\Install-YakIndex.ps1 -Python 'C:\path\to\python.exe'
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a9\Start-YakIndex.ps1"
-& "$env:LOCALAPPDATA\YakIndex\app\0.1.0a9\Stop-YakIndex.ps1"
+& "$HOME\Applications\YakIndex\0.1.0a35\Start-YakIndex.ps1"
+& "$HOME\Applications\YakIndex\0.1.0a35\Stop-YakIndex.ps1"
 ```
 
-Double-click YakIndex on the desktop to start the local engine without opening the GUI. The Windows notification-area icon shows the actual engine version and state; its menu opens the GUI or CLI, starts/stops the engine, opens logs, refreshes status, or exits YakIndex. It controls only the authenticated local launcher instance. Independent CLI/MCP processes remain available without the tray and are not killed by it. No automatic Windows login startup.
+Double-click YakIndex on the desktop to start the local engine without opening the GUI. The Windows notification-area icon shows the actual engine version and state; its menu opens the GUI or CLI, starts/stops the engine, opens logs, refreshes status, or exits YakIndex. It controls only the authenticated local launcher instance. Owned lifecycle sessions are stopped through the authenticated shutdown mechanism; externally supervised clients must also be disconnected by their supervisor. No automatic Windows login startup.
 
 Linux:
 ```sh
 sh install.sh --python python3.12
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a9/start.sh"
-sh "${XDG_DATA_HOME:-$HOME/.local/share}/YakIndex/app/0.1.0a9/stop.sh"
+sh "$HOME/.local/opt/YakIndex/0.1.0a35/start.sh"
+sh "$HOME/.local/opt/YakIndex/0.1.0a35/stop.sh"
 ```
 
-For headless Linux, add --no-browser and use an authorized local browser or appropriately protected connection. The launcher binds only 127.0.0.1; it does not expose a public service. The local run record holds a private session token; do not share it. Data lives outside source/installation roots (LOCALAPPDATA/YakIndex on Windows, XDG_DATA_HOME/YakIndex or ~/.local/share/YakIndex on Linux). Explicit removal preserves external state. Linux removal: run the installation's uninstall.py with an external Python and --confirm-remove; Windows uses Uninstall-YakIndex.ps1 -ConfirmRemove. No automatic upgrade. Back up first.
+For headless Linux, add --no-browser and use an authorized local browser or appropriately protected connection. The launcher binds only 127.0.0.1; it does not expose a public service. The local run record holds a private session token; do not share it. Data lives outside source/installation roots (LOCALAPPDATA/YakIndex on Windows, XDG_DATA_HOME/YakIndex or ~/.local/share/YakIndex on Linux). Explicit removal preserves external state. Linux removal: run the installation's uninstall.py with an external Python and --confirm-remove; Windows uses Uninstall-YakIndex.ps1 -ConfirmRemove. Explicit side-by-side activation is supported. Back up first and retain the previous installed release.
 
 ## CLI, API and MCP
 
@@ -33,7 +33,7 @@ Use the installed virtual environment's yakindex, yakindex-mcp and yakindex-laun
 
 Structural inventory, Graphify static graph, incremental cache, search, watcher, evidence-backed semantic proposals, capability version history and separate verification/acceptance. A static edge or external claim is not runtime proof.
 
-Preview limitations: flat paginated file list, advanced ownership/consumer fields, nested capability editing, full version diffs, full semantic coverage and individually granular control evidence remain incomplete. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation finishes. Direct remote ChatGPT connector NOT_RUN. Windows and Linux runtime acceptance are tracked separately in [VER](../VER/VERSIONINFO.md). Customer acceptance pending.
+Known limitations: semantic coverage is evidence-dependent; static graph and source review are not runtime execution proof. Dependency assessment supports bounded ecosystem-specific rules and reports unknowns. Rename/move matches are candidates, and some invalidation remains conservative at asset/root level. Historical versions without retained bytes are not recoverable. Portable knowledge is an isolated database copy, not a selective cross-database merge. Known secret filenames are excluded; arbitrary secrets inside ordinary files are not detected. Queued jobs can be cancelled; running atomic reconciliation finishes. Direct remote ChatGPT connector NOT_RUN. Windows and Linux runtime acceptance are tracked separately in [VER](../VER/VERSIONINFO.md). Customer acceptance pending.
 
 Source/license decisions: [docs](source-decisions.md).
 
@@ -54,3 +54,17 @@ Use `yakindex agent-init ROOT_ID` once to install the marked AGENTS.md workflow 
 
 ## Product version history
 Open About in the browser UI or tray; `yakindex about` prints the bundled release notes and local installed markers. Build and installation times are distinct. Unknown historical dates are not fabricated.
+
+## Project Brain and dependency inventory
+
+Open Project Brain from the navigation menu. Capture proposed features, priorities, requirements, links and decisions without creating duplicate work. Roadmap ordering considers prerequisite links before pagination. Implementation, deployment and customer acceptance are separate evidence-derived states. The Manifest screen distinguishes declared constraints, locked versions, installed metadata, historical release evidence and unknown runtime observations. Filter by scope and target OS; use linked source and capability navigation. A manifest is a report, not an installation command.
+
+## Incremental semantic review and agent continuity
+
+Deep Intelligence shows source units, review state, graph resolution and impact history. Static evidence may be incomplete; reviewers must not invent descriptions or claim full coverage for unresolved units. Use the existing role-scoped MCP review operations and hash-bound source reads. Work Center provides project handoff, summary-only and changed-section exports. Keep the previous section fingerprints to request deltas; do not treat exported context as authorization to execute commands. A new session should use the same registered project identity and granted scope.
+
+## Upgrade, recovery and release identity
+
+Extract the new bundle. Install to a fresh directory outside the canonical data root with python install.py --python PYTHON --install-dir NEW_INSTALL --no-shortcut. Activate with python upgrade.py --previous OLD_INSTALL --target NEW_INSTALL, using --db PATH when necessary. The Windows PowerShell installer also accepts -ActivateFrom and -Db. Activation preserves prior service configuration and records a backup before schema access. Do not assume a prior binary is compatible with a migrated database. If activation fails, retain both installations and the backup, inspect the deployment journal and use explicit owner-local recovery. Never blindly overwrite the live SQLite database.
+
+About displays the installed wheel digest, commit, build and installation times, and a bounded local activation journal. The journal is historical evidence, not a live health check or customer acceptance. Owner-local backup_export and backup_verify support recovery; backup_knowledge_materialize creates a separate portable knowledge copy, not an automatic live replacement. Portable exports contain private source and semantic content, so store them securely; credentials and local runtime activation are not transported. Windows activation and Linux runtime/customer acceptance are distinct; a shared bundle does not prove Linux runtime acceptance.

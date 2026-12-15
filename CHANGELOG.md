@@ -1,3 +1,9 @@
+# 0.1.0a35
+
+- Integrate local deployment history and installed artifact identity into About and CLI.
+- Complete current operator documentation and Windows activation wrapper.
+- Candidate delivery; customer acceptance remains separately recorded.
+
 # 0.1.0a34
 
 - Journaled side-by-side upgrade and owner-local pre-migration backup.

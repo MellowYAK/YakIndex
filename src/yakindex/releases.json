@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a35",
+    "status": "candidate",
+    "added": [
+      "Local deployment journal summary and installed wheel identity in About and CLI.",
+      "Current operator and agent delivery documentation."
+    ],
+    "fixed": [
+      "Windows wrapper forwards explicit activation and database arguments; installer data-root fallback aligned with engine."
+    ],
+    "changed": [
+      "Activation, runtime evidence and customer acceptance remain distinct; no automatic live rollback."
+    ]
+  },
+  {
     "version": "0.1.0a34",
     "status": "candidate",
     "added": [

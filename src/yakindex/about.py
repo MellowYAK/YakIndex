@@ -13,7 +13,25 @@ def marker(folder):
     m=read_json(folder/"installed.json")
     if not isinstance(m,dict) or not m.get("version") or not m.get("install_dir"):return None
     if Path(m["install_dir"]).resolve()!=folder.resolve():return None
-    return {k:m.get(k) for k in ("version","source_commit","installed_at","built_at")}
+    return {k:m.get(k) for k in ("version","source_commit","installed_at","built_at","wheel_sha256")}
+
+def deployments(home):
+    """Local journal summary; never expose backup paths or credential sidecars."""
+    directory=home/"deployment-journal"
+    if not directory.is_dir():return []
+    rows=[]
+    for p in directory.glob("*.json"):
+        try:
+            if p.is_symlink() or p.stat().st_size>65536:continue
+            m=read_json(p)
+            if not isinstance(m,dict) or m.get("schema")!="yakindex.deployment/1":continue
+            fields=("previous","target","source_commit","state","started_at","updated_at","finished_at","database_schema","failed_stage","customer_acceptance")
+            row={k:m.get(k) for k in fields}
+            row["id"]=p.stem
+            row["backup_recorded"]=bool(m.get("backup"))
+            rows.append(row)
+        except OSError:continue
+    return sorted(rows,key=lambda r:str(r.get("updated_at") or ""),reverse=True)[:50]
 
 def details(db=None):
     package=Path(__file__).resolve().parent
@@ -33,7 +51,7 @@ def details(db=None):
     by_version={}
     for m in reversed(installed):by_version[m["version"]]=m
     history=[{**r,"installed_at":by_version.get(r["version"],{}).get("installed_at"),"built_at":(build.get("built_at") if r["version"]==__version__ else by_version.get(r["version"],{}).get("built_at")),"installed":r["version"] in by_version} for r in releases]
-    return {"product":"YakIndex","version":__version__,"installed_at":install.get("installed_at") if install else None,"built_at":build.get("built_at"),"source_commit":build.get("source_commit") or (install.get("source_commit") if install else None),"history":history,"installed_versions":installed,"history_scope":"Bundled offline release history; not an online latest-version check."}
+    return {"product":"YakIndex","version":__version__,"installed_at":install.get("installed_at") if install else None,"built_at":build.get("built_at"),"source_commit":build.get("source_commit") or (install.get("source_commit") if install else None),"history":history,"installed_versions":installed,"deployment_history":deployments(home),"wheel_sha256":install.get("wheel_sha256") if install else None,"history_scope":"Bundled offline release history; not an online latest-version check."}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--db",type=Path,default=default_db());a=p.parse_args();print(json.dumps(details(a.db),ensure_ascii=True))
