@@ -102,7 +102,7 @@ def semver_constraints(required,versions,conditional,eco):
         return {">":v>b,">=":v>=b,"<":v<b,"<=":v<=b,"=":v==b}[op]
     return "MATCHES_DECLARED_CONSTRAINTS" if all(any(all(check(op,b) for op,b in branch) for branch in r) for r in ranges) else "OUTSIDE_DECLARED_CONSTRAINTS"
 
-def assessments(eco,required,locked,installed,conditional):
+def assessments(eco,required,locked,installed,conditional,kind="dependency"):
     result={"installed_constraints":"NOT_RECORDED" if not required else "NOT_OBSERVED" if not installed else "UNSUPPORTED_CONSTRAINTS",
             "locked_constraints":"NOT_RECORDED" if not required else "NOT_OBSERVED" if not locked else "UNSUPPORTED_CONSTRAINTS",
             "lock_comparison":"NOT_RECORDED" if not locked else "NOT_OBSERVED" if not installed else "MULTIPLE_VERSION_CONTEXTS" if conditional or len(locked)!=1 or len(installed)!=1 else "TEXTUAL_MATCH" if locked==installed else "LOCK_VERSION_DIFFERS",
@@ -117,16 +117,15 @@ def assessments(eco,required,locked,installed,conditional):
                 result["lock_comparison"]="NORMALIZED_MATCH" if Version(locked[0])==Version(installed[0]) else "LOCK_VERSION_DIFFERS"
             except InvalidVersion:
                 result["lock_comparison"]="UNSUPPORTED_CONSTRAINTS"
-    elif eco in {"npm","cargo"}:
-        result["method"]="STABLE_SEMVER_SUBSET"
-        result["installed_constraints"]=semver_constraints(required,installed,conditional,eco)
-        result["locked_constraints"]=semver_constraints(required,locked,conditional,eco)
+    else:
+        from . import version_ranges as vr
+        result["method"]=vr.METHODS.get(eco,"EXACT_TEXTUAL_EVIDENCE_ONLY")
+        result["installed_constraints"]=vr.assess(eco,required,installed,conditional,kind)
+        result["locked_constraints"]=vr.assess(eco,required,locked,conditional,kind)
         if not conditional and len(locked)==len(installed)==1:
-            a,b=stable_version(locked[0]),stable_version(installed[0])
+            a,b=vr.normalized(eco,locked[0]),vr.normalized(eco,installed[0])
             if a is not None and b is not None:result["lock_comparison"]="NORMALIZED_MATCH" if a==b else "LOCK_VERSION_DIFFERS"
-    elif conditional or len(installed)>1 or len(locked)>1:
-        for k in ("installed_constraints","locked_constraints"):
-            if result[k]=="UNSUPPORTED_CONSTRAINTS":result[k]="MULTIPLE_VERSION_CONTEXTS"
+        result["runtime_compatibility"]="UNKNOWN"
     return result
 
 def recorded_release_evidence(c,rid):

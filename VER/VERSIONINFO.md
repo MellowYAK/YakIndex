@@ -1,3 +1,11 @@
+## 0.1.0a36 ? Universal intelligence expansion
+
+- Expanded offline grammar catalog with partial recovery and explicit unsupported cases.
+- Added cross-file symbol relocation candidates with exact and structural matching, ambiguity and bounded-window reporting.
+- Added manifest adapters and ecosystem-specific version comparison, with conditional and unsupported cases separated.
+- Added selective transactional import from a verified backup, source-to-target mapping, conflict preview and durable provenance. Imported reviews are candidates, not confirmed local evidence.
+- Schema 30. No live project indexing or customer acceptance is implied by installation.
+
 # 0.1.0a35
 
 - Integrate local deployment history and installed artifact identity into About and CLI.

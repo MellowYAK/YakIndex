@@ -33,7 +33,7 @@ def _fence_portable(c):
 
 def _knowledge_summary(c):
     tables=_tables(c)
-    names=("root","generation","asset_history","deep_snapshot","deep_unit","deep_review_event","deep_review_impact_history","symbol_snapshot","semantic_delta","localized_metadata_event","future_feature","future_feature_event","future_feature_link","future_feature_dependency","feature_image","project_record","project_record_history","evidence","evidence_provenance")
+    names=("root","generation","asset_history","deep_snapshot","deep_unit","deep_review_event","deep_review_impact_history","symbol_snapshot","semantic_delta","localized_metadata_event","future_feature","future_feature_event","future_feature_link","future_feature_dependency","feature_image","project_record","project_record_history","evidence","evidence_provenance","knowledge_import_event")
     return {n:c.execute("SELECT count(*) FROM "+n).fetchone()[0] for n in names if n in tables}
 
 def _verify_images(c):

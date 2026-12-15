@@ -13,7 +13,7 @@ SCHEMA=(
     "CREATE TABLE deep_review_event(id TEXT PRIMARY KEY,unit_id TEXT NOT NULL REFERENCES deep_unit(id),classification TEXT NOT NULL,payload TEXT NOT NULL,actor TEXT NOT NULL,recorded_at TEXT NOT NULL)",
     "CREATE INDEX deep_review_unit ON deep_review_event(unit_id)",
 )
-ENGINE="deep-syntax-v2"
+ENGINE="deep-syntax-v3"
 def bounded_setting(name,default,minimum,maximum):
     try:return min(maximum,max(minimum,int(os.environ.get(name,default))))
     except (TypeError,ValueError):return default
@@ -49,83 +49,84 @@ def build(data,path,snapshot):
         if visited>MAX_NODES or depth>MAX_DEPTH:raise OverflowError
     if semantic_delta.parser_for(path)==semantic_delta.PARSER:
         try:tree=ast.parse(data)
-        except (SyntaxError,ValueError,UnicodeError,RecursionError):return manual("PARSER_FAILED")
-        def span(n):return (getattr(n,"lineno",1),getattr(n,"end_lineno",getattr(n,"lineno",1)) or 1,getattr(n,"col_offset",0),getattr(n,"end_col_offset",0) or 0)
-        def arm(n,role,children,parent):
-            children=[children] if isinstance(children,ast.AST) else children or []
-            loc=[span(ch) for ch in children if hasattr(ch,"lineno")]
-            a,b,x,y=span(n)
-            if loc:a,b,x,y=loc[0][0],loc[-1][1],loc[0][2],loc[-1][3]
-            return add("BRANCH",type(n).__name__,"",a,b,x,y,parent,role,digest([role,[ast.dump(ch,include_attributes=False) for ch in children]]))
-        def visit(n,parent,scope=(),depth=0):
-            guard(depth);cls=type(n).__name__;p=parent
-            decision=isinstance(n,(ast.If,ast.For,ast.AsyncFor,ast.While,ast.Try,ast.TryStar,ast.Match,ast.IfExp,ast.BoolOp,ast.comprehension,ast.With,ast.AsyncWith,ast.Assert))
-            if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.Lambda,ast.ClassDef)):
-                scope=(*scope,getattr(n,"name","<lambda>"))
-                p=add("CLASS" if isinstance(n,ast.ClassDef) else "FUNCTION",cls,".".join(scope),*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
-            elif decision or isinstance(n,(ast.stmt,ast.Call,ast.Await,ast.Yield,ast.YieldFrom)):
-                kind="DECISION" if decision else "IMPORT" if isinstance(n,(ast.Import,ast.ImportFrom)) else "CALL" if isinstance(n,ast.Call) else "STATEMENT"
-                p=add(kind,cls,"",*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
-            def walk(ch,x=p):visit(ch,x,scope,depth+1)
-            def block(role,children,source=n):
-                x=arm(source,role,children,p)
-                for ch in children:walk(ch,x)
-            if isinstance(n,ast.If):
-                walk(n.test);block("TRUE",n.body);block("FALSE",n.orelse);return
-            if isinstance(n,(ast.For,ast.AsyncFor,ast.While)):
-                for field in ("target","iter","test"):
-                    ch=getattr(n,field,None)
-                    if ch is not None:walk(ch)
-                block("LOOP_BODY",n.body);block("LOOP_EXIT",n.orelse);arm(n,"LOOP_ZERO_ITERATIONS",[],p);return
-            if isinstance(n,(ast.Try,ast.TryStar)):
-                block("TRY",n.body)
-                if n.orelse:block("ELSE",n.orelse)
-                if n.finalbody:block("FINALLY",n.finalbody)
-                for handler in n.handlers:
-                    x=arm(handler,"EXCEPTION_HANDLER",handler.body,p)
-                    if handler.type:walk(handler.type,x)
-                    for ch in handler.body:walk(ch,x)
-                arm(n,"EXCEPTION_PROPAGATION",[],p);return
-            if isinstance(n,ast.Match):
-                walk(n.subject)
-                for case in n.cases:
-                    x=arm(case.pattern,"MATCH_CASE",[case.pattern,*([case.guard] if case.guard else []),*case.body],p)
-                    walk(case.pattern,x)
-                    if case.guard:
-                        arm(case.guard,"TRUE",[],x);arm(case.guard,"FALSE",[],x);walk(case.guard,x)
-                    for ch in case.body:walk(ch,x)
-                arm(n,"NO_MATCH",[],p);return
-            if isinstance(n,ast.IfExp):
-                walk(n.test);block("TRUE",[n.body]);block("FALSE",[n.orelse]);return
-            if isinstance(n,ast.BoolOp):
-                for i,ch in enumerate(n.values):
-                    block("SHORT_CIRCUIT_OPERAND",[ch])
-                    if i<len(n.values)-1:arm(ch,"SHORT_CIRCUIT_EXIT",[],p)
-                return
-            if isinstance(n,ast.comprehension):
-                block("LOOP_BODY",[n.iter],n.iter);walk(n.target);arm(n.iter,"LOOP_ZERO_ITERATIONS",[],p);arm(n.iter,"LOOP_EXIT",[],p)
-                for ch in n.ifs:
-                    block("FILTER_TRUE",[ch],ch);arm(ch,"FILTER_FALSE",[],p)
-                return
-            if isinstance(n,ast.Assert):
-                walk(n.test);arm(n,"TRUE",[],p);block("FALSE",[n.msg] if n.msg else []);return
-            if isinstance(n,(ast.Return,ast.Raise,ast.Break,ast.Continue)):
-                arm(n,cls.upper(),[],p)
-            if isinstance(n,(ast.With,ast.AsyncWith)):
-                for item in n.items:walk(item)
-                block("BODY",n.body);arm(n,"EXCEPTION_PROPAGATION",[],p);return
-            for ch in ast.iter_child_nodes(n):walk(ch)
-        try:
-            for n in tree.body:visit(n,root)
-        except (OverflowError,RecursionError):return manual("PARSER_RESOURCE_LIMIT")
-        return "PARSED",None,units
+        except (SyntaxError,ValueError,UnicodeError,RecursionError):tree=None
+        if tree is not None:
+            def span(n):return (getattr(n,"lineno",1),getattr(n,"end_lineno",getattr(n,"lineno",1)) or 1,getattr(n,"col_offset",0),getattr(n,"end_col_offset",0) or 0)
+            def arm(n,role,children,parent):
+                children=[children] if isinstance(children,ast.AST) else children or []
+                loc=[span(ch) for ch in children if hasattr(ch,"lineno")]
+                a,b,x,y=span(n)
+                if loc:a,b,x,y=loc[0][0],loc[-1][1],loc[0][2],loc[-1][3]
+                return add("BRANCH",type(n).__name__,"",a,b,x,y,parent,role,digest([role,[ast.dump(ch,include_attributes=False) for ch in children]]))
+            def visit(n,parent,scope=(),depth=0):
+                guard(depth);cls=type(n).__name__;p=parent
+                decision=isinstance(n,(ast.If,ast.For,ast.AsyncFor,ast.While,ast.Try,ast.TryStar,ast.Match,ast.IfExp,ast.BoolOp,ast.comprehension,ast.With,ast.AsyncWith,ast.Assert))
+                if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.Lambda,ast.ClassDef)):
+                    scope=(*scope,getattr(n,"name","<lambda>"))
+                    p=add("CLASS" if isinstance(n,ast.ClassDef) else "FUNCTION",cls,".".join(scope),*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
+                elif decision or isinstance(n,(ast.stmt,ast.Call,ast.Await,ast.Yield,ast.YieldFrom)):
+                    kind="DECISION" if decision else "IMPORT" if isinstance(n,(ast.Import,ast.ImportFrom)) else "CALL" if isinstance(n,ast.Call) else "STATEMENT"
+                    p=add(kind,cls,"",*span(n),parent=parent,fp=semantic_delta.fingerprint(n))
+                def walk(ch,x=p):visit(ch,x,scope,depth+1)
+                def block(role,children,source=n):
+                    x=arm(source,role,children,p)
+                    for ch in children:walk(ch,x)
+                if isinstance(n,ast.If):
+                    walk(n.test);block("TRUE",n.body);block("FALSE",n.orelse);return
+                if isinstance(n,(ast.For,ast.AsyncFor,ast.While)):
+                    for field in ("target","iter","test"):
+                        ch=getattr(n,field,None)
+                        if ch is not None:walk(ch)
+                    block("LOOP_BODY",n.body);block("LOOP_EXIT",n.orelse);arm(n,"LOOP_ZERO_ITERATIONS",[],p);return
+                if isinstance(n,(ast.Try,ast.TryStar)):
+                    block("TRY",n.body)
+                    if n.orelse:block("ELSE",n.orelse)
+                    if n.finalbody:block("FINALLY",n.finalbody)
+                    for handler in n.handlers:
+                        x=arm(handler,"EXCEPTION_HANDLER",handler.body,p)
+                        if handler.type:walk(handler.type,x)
+                        for ch in handler.body:walk(ch,x)
+                    arm(n,"EXCEPTION_PROPAGATION",[],p);return
+                if isinstance(n,ast.Match):
+                    walk(n.subject)
+                    for case in n.cases:
+                        x=arm(case.pattern,"MATCH_CASE",[case.pattern,*([case.guard] if case.guard else []),*case.body],p)
+                        walk(case.pattern,x)
+                        if case.guard:
+                            arm(case.guard,"TRUE",[],x);arm(case.guard,"FALSE",[],x);walk(case.guard,x)
+                        for ch in case.body:walk(ch,x)
+                    arm(n,"NO_MATCH",[],p);return
+                if isinstance(n,ast.IfExp):
+                    walk(n.test);block("TRUE",[n.body]);block("FALSE",[n.orelse]);return
+                if isinstance(n,ast.BoolOp):
+                    for i,ch in enumerate(n.values):
+                        block("SHORT_CIRCUIT_OPERAND",[ch])
+                        if i<len(n.values)-1:arm(ch,"SHORT_CIRCUIT_EXIT",[],p)
+                    return
+                if isinstance(n,ast.comprehension):
+                    block("LOOP_BODY",[n.iter],n.iter);walk(n.target);arm(n.iter,"LOOP_ZERO_ITERATIONS",[],p);arm(n.iter,"LOOP_EXIT",[],p)
+                    for ch in n.ifs:
+                        block("FILTER_TRUE",[ch],ch);arm(ch,"FILTER_FALSE",[],p)
+                    return
+                if isinstance(n,ast.Assert):
+                    walk(n.test);arm(n,"TRUE",[],p);block("FALSE",[n.msg] if n.msg else []);return
+                if isinstance(n,(ast.Return,ast.Raise,ast.Break,ast.Continue)):
+                    arm(n,cls.upper(),[],p)
+                if isinstance(n,(ast.With,ast.AsyncWith)):
+                    for item in n.items:walk(item)
+                    block("BODY",n.body);arm(n,"EXCEPTION_PROPAGATION",[],p);return
+                for ch in ast.iter_child_nodes(n):walk(ch)
+            try:
+                for n in tree.body:visit(n,root)
+            except (OverflowError,RecursionError):return manual("PARSER_RESOURCE_LIMIT")
+            return "PARSED",None,units
     spec=syntax_delta.grammar_spec(path)
     if not spec:return manual("PARSER_UNSUPPORTED")
     try:
         from tree_sitter import Parser
         lang,module,entry=spec;data=syntax_delta.parser_bytes(data,path);tree=Parser(syntax_delta.grammar(module,entry)).parse(data)
-    except (ImportError,AttributeError,ValueError,TypeError,UnicodeError):return manual("PARSER_UNAVAILABLE")
-    if tree.root_node.has_error:return manual("PARSER_FAILED")
+    except (ImportError,AttributeError,ValueError,TypeError,UnicodeError,LookupError,OSError):return manual("PARSER_UNAVAILABLE")
+    partial=bool(tree.root_node.has_error) or semantic_delta.parser_for(path)==semantic_delta.PARSER
     branch_words=set("if else case switch match when unless conditional ternary catch except finally try loop while for guard rescue select".split())
     function_words=set("function method constructor destructor lambda closure subroutine procedure".split())
     def point(n):return n.start_point.row+1,n.end_point.row+1,n.start_point.column,n.end_point.column
@@ -133,13 +134,15 @@ def build(data,path,snapshot):
     def visit(n,parent,scope=(),depth=0):
         guard(depth);typ=n.type
         if typ in syntax_delta.COMMENTS:return
+        if n.is_error or n.is_missing:
+            add("MANUAL_RANGE",typ,"",*point(n),parent=parent,role="PARSER_ERROR",fp=fp(n));return
         words=set(typ.split("_"));func=bool(words&function_words);decision=bool(words&branch_words);decl=typ in syntax_delta.DECLARATIONS and not func
         logical=typ in {"binary_expression","binary_operator","logical_expression"} and any(ch.type in {"&&","||","??","and","or"} for ch in n.children)
         decision=decision or logical or typ in {"conditional_expression","conditional_operator","switch_section","match_arm"}
-        func=func or typ in {"arrow_function","anonymous_function","lambda_expression","function_expression"}
+        func=func or typ in {"arrow_function","anonymous_function","lambda_expression","function_expression","defun","defmacro","defmethod","subprogram_body","procedure_body"}
         p=parent;name=""
         if func or decision or decl or n.named_child_count or typ.endswith("_statement") or typ in syntax_delta.CALLS or typ in syntax_delta.IMPORTS:
-            kind="FUNCTION" if func else "CLASS" if decl else "DECISION" if decision else "IMPORT" if typ in syntax_delta.IMPORTS else "CALL" if typ in syntax_delta.CALLS else "SYNTAX"
+            kind="FUNCTION" if func else "CLASS" if decl and words&{"class","struct","interface","trait","enum","namespace","module","object","record","contract","service","protocol","actor"} else "DECISION" if decision else "IMPORT" if typ in syntax_delta.IMPORTS else "CALL" if typ in syntax_delta.CALLS else "SYNTAX"
             if func or decl:
                 target=n.child_by_field_name("name") or n.child_by_field_name("declarator")
                 name=data[target.start_byte:target.end_byte].decode("utf-8",errors="replace")[:120] if target is not None else "<anonymous>"
@@ -164,7 +167,7 @@ def build(data,path,snapshot):
     try:
         for n in tree.root_node.named_children:visit(n,root)
     except (OverflowError,RecursionError):return manual("PARSER_RESOURCE_LIMIT")
-    return "PARSED","GRAMMAR_STRUCTURAL_REVIEW",units
+    return ("UNKNOWN","PARSER_PARTIAL_RECOVERED",units) if partial else ("PARSED","GRAMMAR_STRUCTURAL_REVIEW",units)
 
 def refresh(s,rid):
     c=s.conn;counts=Counter()
@@ -288,7 +291,8 @@ def prior_reviews(s,rid,unit_id):
         hierarchy_match=current_lineage is not None and ancestors==current_lineage
         import_match=current_imports is not None and current_imports==import_context(r["snapshot_id"])
         items.append({**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED","context_match":"EXACT_PARENT_FINGERPRINT" if same and hierarchy_match and parser_match and import_match else "PARENT_CONTEXT_CHANGED","parser_match":parser_match,"ancestor_match":hierarchy_match,"import_context_match":import_match,"same_asset":r["asset_id"]==unit["asset_id"],"same_path":r["path"]==unit["path"],"exact_source_hash":r["sha256"]==unit["sha256"],"identity_proven":False})
-    return {"unit_id":unit_id,"items":items,"multiple_candidates":len(items)>1,"runtime_verification":"NOT_INFERRED"}
+    from .knowledge_merge import deep_candidates
+    return {"imported_items":deep_candidates(c,rid,unit),"unit_id":unit_id,"items":items,"multiple_candidates":len(items)>1,"runtime_verification":"NOT_INFERRED"}
 def validate_locale(value):
     if not isinstance(value,dict) or set(value)-{"title","description","tags","aliases"}:raise ValueError("INVALID_LOCALIZED_METADATA")
     out={}

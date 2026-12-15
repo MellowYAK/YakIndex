@@ -6,7 +6,7 @@ import sys
 from . import recovery, syntax_delta
 from .inventory import language
 
-PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v3"
+PARSER = "python-ast:" + ".".join(map(str, sys.version_info[:2])) + ":v4"
 MAX_BYTES = 2_000_000
 SCHEMA = (
     """CREATE TABLE symbol_snapshot(root_id TEXT NOT NULL REFERENCES root(id),sha256 TEXT NOT NULL,parser TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(root_id,sha256,parser))""",
@@ -19,6 +19,17 @@ def encode(value):
 
 def fingerprint(node):
     return hashlib.sha256(ast.dump(node,include_attributes=False).encode()).hexdigest()
+
+def python_shape(body):
+    # Names/literal values are intentionally ignored only for candidate shape
+    # matching. Actual AST fingerprint still preserves all semantic values.
+    seq=[];stack=list(reversed(body))
+    while stack and len(seq)<12000:
+        n=stack.pop();seq.append(type(n).__name__)
+        stack.extend(reversed(list(ast.iter_child_nodes(n))))
+    if stack:return None,[],0
+    features=sorted({hashlib.sha256(encode(seq[i:i+4]).encode()).hexdigest() for i in range(max(0,len(seq)-3))})[:128] if len(seq)>=12 else []
+    return hashlib.sha256(encode(seq).encode()).hexdigest(),features,len(seq)
 
 def parser_for(path):
     return PARSER if language(path)=="Python" else syntax_delta.identity(path)
@@ -47,7 +58,8 @@ def snapshot(c,rid,h,size,path,cache=True):
     try:
         tree=ast.parse(data)
     except (SyntaxError,ValueError,UnicodeError,RecursionError):
-        return {"state":"UNKNOWN","reason":"PARSER_FAILED","symbols":{}}
+        partial=syntax_delta.parse(data,path)
+        return {**partial,"state":"UNKNOWN","reason":"PYTHON_AST_FAILED_PARTIAL_SYNTAX","fallback_parser":syntax_delta.identity(path)}
     symbols={}
     ambiguous=[]
     def walk(node,parents=()):
@@ -63,14 +75,15 @@ def snapshot(c,rid,h,size,path,cache=True):
                 sig=hashlib.sha256(encode([type(child).__name__,signature,[ast.dump(d,include_attributes=False) for d in child.decorator_list],[ast.dump(p,include_attributes=False) for p in getattr(child,"type_params",[])]]).encode()).hexdigest()
                 if name in symbols:
                     ambiguous.append(name)
-                symbols[name]={"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child),"body_fingerprint":hashlib.sha256(encode([ast.dump(n,include_attributes=False) for n in child.body]).encode()).hexdigest(),"parents":list(parents)}
+                shape,features,body_size=python_shape(child.body)
+                symbols[name]={"relocation_signature":sig,"shape_fingerprint":shape,"shape_features":features,"body_size":body_size,"kind":type(child).__name__,"start":min([child.lineno]+[d.lineno for d in child.decorator_list]),"end":child.end_lineno,"signature":sig,"fingerprint":fingerprint(child),"body_fingerprint":hashlib.sha256(encode([ast.dump(n,include_attributes=False) for n in child.body]).encode()).hexdigest(),"parents":list(parents)}
                 walk(child,(*parents,child.name))
             else:
                 walk(child,parents)
     try:
         walk(tree)
         result={"state":"PARSED","symbols":symbols,"ambiguous":sorted(set(ambiguous)),"module_fingerprint":fingerprint(tree),"language":"Python","symbol_coverage":"PARTIAL_STATIC_SYNTAX",
-                "imports":[{"kind":type(n).__name__,"start":n.lineno,"fingerprint":fingerprint(n)} for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom))][:128],
+                "imports":[{"kind":type(n).__name__,"start":n.lineno,"fingerprint":fingerprint(n),"bindings":[{"name":a.name,"alias":a.asname} for a in n.names],"module":getattr(n,"module",None),"level":getattr(n,"level",0)} for n in ast.walk(tree) if isinstance(n,(ast.Import,ast.ImportFrom))][:128],
                 "call_hints":[{"target":ast.unparse(n.func)[:240],"start":n.lineno} for n in ast.walk(tree) if isinstance(n,ast.Call)][:128]}
     except RecursionError:
         return {"state":"UNKNOWN","reason":"PARSER_DEPTH","symbols":{}}
@@ -91,7 +104,7 @@ def compare(c,rid,old,new,cache=True):
             "old_parser":parser_for(old["path"]) if old else None,"new_parser":parser_for(new["path"]) if new else None,"before":before["state"],"after":after["state"],"symbols":[],
             "runtime_verification":"NOT_RUN","review_required":True}
     if "UNKNOWN" in (before["state"],after["state"]):
-        result.update(state="UNKNOWN",reason=before.get("reason") or after.get("reason") or "SOURCE_UNAVAILABLE")
+        result.update(state="UNKNOWN",reason=before.get("reason") or after.get("reason") or "SOURCE_UNAVAILABLE",partial_symbols={"old":len(before.get("symbols",{})),"new":len(after.get("symbols",{}))})
         return result
     if old and new and before["state"]==after["state"]=="PARSED" and result["old_parser"]!=result["new_parser"]:
         result.update(state="IMPACT_REVIEW_REQUIRED",reason="PARSER_CHANGED");return result
@@ -114,7 +127,7 @@ def compare(c,rid,old,new,cache=True):
     removed=[x for x in result["symbols"] if x["state"]=="REMOVED"]
     added=[x for x in result["symbols"] if x["state"]=="NEW"]
     def identity(v):
-        return (v.get("kind"),v.get("signature"),v.get("body_fingerprint"))
+        return (v.get("kind"),v.get("relocation_signature") or v.get("signature"),v.get("body_fingerprint"))
     old_groups={};new_groups={}
     for items,side,groups in ((removed,"old",old_groups),(added,"new",new_groups)):
         for x in items:

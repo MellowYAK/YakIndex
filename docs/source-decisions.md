@@ -19,3 +19,8 @@ Stage 4: ADAPT APC verified_capabilities.php SHA256 A6D3E24B4DAAA54A36875EBAAD03
 Owner extension: KEEP watchdog 6.0.0 as native event provider (Windows ReadDirectoryChangesW/Linux inotify backends). Use it only for scoped event journal, retain canonical periodic reconciliation and one Graphify engine. Event metadata is not a captured content hash; excluded aggregates and protected content remain excluded. Package installed in dev venv and pip check passed.
 
 APC search/enrichment extension: observed project_map.php lines 985+, 1099-1101, 1278 and 1473-1483 (SHA256 519E11C9399CCC0631CBD9EB4F8D5C7FE87F5242B153221903CF483AEA6BF73E). ADAPT source-hash-bound labels, aliases, keywords and short summaries into canonical SQLite FTS5; no proprietary PHP copied.
+
+
+## Bundled grammar expansion
+
+Tree-sitter language pack 0.13.0 is pinned as a local compiled grammar provider (MIT/Apache-compatible package and bundled grammar licenses, see installed distribution notices). Its prebuilt Windows and Linux wheels contain grammars rather than downloading them at parse time. Existing per-language parsers retain priority; unsupported or ambiguous dialects remain explicit review gaps. Structural grammar recognition does not imply complete semantic or runtime verification.

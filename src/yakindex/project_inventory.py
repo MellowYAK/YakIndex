@@ -39,7 +39,8 @@ SCHEMA = (
     "CREATE INDEX project_record_history_id ON project_record_history(root_id,record_id,seq)"
 )
 KINDS = {"dependency","application","runtime","sdk","driver","model","build_tool","service","database","api","mcp","configuration","version"}
-ECOSYSTEMS = {"python","npm","go","cargo","dotnet","maven","composer","container","system","product","generic"}
+from . import dependency_adapters
+ECOSYSTEMS = {"python","npm","go","cargo","dotnet","maven","composer","container","system","product","generic"}|dependency_adapters.ECOSYSTEMS
 CLASSES = {"required","optional","development","test","runtime","build","transitive","unknown"}
 NAME = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9_.@/+~-]{0,199}$")
 VERSION = re.compile(r"^[A-Za-z0-9 .,*<>=!~^+|_-]{1,120}$")
@@ -61,7 +62,7 @@ def constraint(value):
 
 def scope_of(path):
     p=PurePosixPath(path)
-    if p.parent.name=="requirements":return str(p.parent.parent)
+    if p.parent.name=="requirements" or (p.name=="modules.txt" and p.parent.name=="vendor"):return str(p.parent.parent)
     return str(p.parent)
 def normalized(name,ecosystem):
     return re.sub(r"[-_.]+","-",name.lower()) if ecosystem=="python" else name.lower() if ecosystem=="npm" else name
@@ -72,7 +73,7 @@ def fact(kind,eco,scope,name,**fields):
     return {"id":ident(kind,eco,scope,name),"kind":kind,"ecosystem":eco,"scope":scope,"name":normalized(name,eco),**fields}
 def known(path):
     p=PurePosixPath(path);n=p.name.lower()
-    return (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","pipfile","pipfile.lock","composer.json","composer.lock","pom.xml","go.mod","go.sum","packages.lock.json","directory.packages.props","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc",".tool-versions","global.json","rust-toolchain.toml",".env.example",".env.sample",".env.template","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
+    return dependency_adapters.known(path) or (n in {"pyproject.toml","requirements.lock","package.json","package-lock.json","npm-shrinkwrap.json","poetry.lock","uv.lock","pipfile","pipfile.lock","composer.json","composer.lock","pom.xml","go.mod","go.sum","packages.lock.json","directory.packages.props","cargo.toml","cargo.lock",".python-version",".node-version",".nvmrc",".tool-versions","global.json","rust-toolchain.toml",".env.example",".env.sample",".env.template","dockerfile","compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","changelog.md","versioninfo.md","releases.json"} or
             (n.startswith("requirements") and n.endswith((".txt",".in"))) or (p.parent.name=="requirements" and n.endswith((".txt",".in"))) or n.endswith((".csproj",".fsproj",".vbproj")))
 
 def parse(path,raw):
@@ -107,7 +108,14 @@ def parse(path,raw):
             add("version","product",v.strip().lstrip("v"),version_role=role)
     text=raw.decode("utf-8-sig")
     try:
-        if n=="pyproject.toml":
+        if dependency_adapters.known(path):
+            def adapter_add(kind,eco,name,**kw):
+                for field in ("required_version","installed_version","locked_version"):
+                    if field in kw:
+                        kw[field]=version(kw[field])
+                return add(kind,eco,name,**kw)
+            dependency_adapters.parse(path,text,dep,adapter_add,requirement,gaps)
+        elif n=="pyproject.toml":
             d=tomllib.loads(text);pr=d.get("project",{})
             release(pr.get("version"),"source_declared")
             if pr.get("requires-python"):add("runtime","python","python",required_version=version(pr["requires-python"]),dependency_class="runtime")
@@ -252,7 +260,7 @@ def parse(path,raw):
             if eco=="python" and v and re.fullmatch(r"\d+\.\d+(?:\.\d+)?",v):v="=="+v+(".*" if v.count(".")==1 else "")
             add("runtime",eco,"python" if eco=="python" else "node",required_version=v,dependency_class="runtime")
         elif n=="go.mod":
-            block=False
+            block=False;conditional_go=any(re.match(r"^\\s*(replace|exclude)\\s",line) for line in text.splitlines())
             for line in text.splitlines():
                 clean=line.strip()
                 if clean.startswith("go "):add("runtime","go","go",required_version=version(clean.split()[1]),dependency_class="runtime")
@@ -260,7 +268,7 @@ def parse(path,raw):
                 elif clean==")":block=False
                 elif block or clean.startswith("require "):
                     parts=clean.removeprefix("require ").split()
-                    if len(parts)>=2:dep("go",parts[0],req=parts[1],category="transitive" if "// indirect" in clean else "required",conditional=True)
+                    if len(parts)>=2:dep("go",parts[0],req=parts[1],category="transitive" if "// indirect" in clean else "required",conditional=conditional_go)
                 elif clean.startswith("replace "):gaps.append("go_replace_requires_review")
         elif n in {"cargo.toml","cargo.lock"}:
             d=tomllib.loads(text)
@@ -538,7 +546,19 @@ def manifest(s,rid,limit=500,include_usage=True,scope=None,target_os=None,offset
         installed_locations={x.get("location") for x in obs if x.get("installed_version") and x.get("location")}
         lock_locations={x.get("location") for x in obs if x.get("locked_version") and x.get("location")}
         conditional=any(x.get("conditional") for x in obs) or len(installed_locations)>1 or len(lock_locations)>1
-        assessed=dependency_evidence.assessments(r["ecosystem"],required,locked,installed,conditional)
+        assessed=dependency_evidence.assessments(r["ecosystem"],required,locked,installed,conditional,r["kind"])
+        if conditional:
+            locations=sorted({x.get("location") for x in obs if x.get("location") and (x.get("locked_version") or x.get("installed_version"))})
+            contexts=[]
+            for loc in locations[:100]:
+                subset=[x for x in obs if x.get("location")==loc]
+                rq=sorted({x["required_version"] for x in subset if x.get("required_version")})
+                lk=sorted({x["locked_version"] for x in subset if x.get("locked_version")})
+                iv=sorted({x["installed_version"] for x in subset if x.get("installed_version")})
+                if rq and r["ecosystem"]=="dotnet":
+                    contexts.append({"location":loc,"required":rq,"locked":lk,"installed":iv,"assessment":dependency_evidence.assessments(r["ecosystem"],rq,lk,iv,False,r["kind"])})
+            assessed["contexts"]=contexts
+            assessed["contexts_truncated"]=len(locations)>100
         lock_state=assessed["lock_comparison"]
         npm_exact={v for v in required if r["ecosystem"]=="npm" and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?",v)}
         if conditional or len(installed)>1 or len(locked)>1:state="MULTIPLE_VERSION_CONTEXTS" if installed else "NOT_OBSERVED"

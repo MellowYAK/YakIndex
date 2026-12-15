@@ -133,3 +133,13 @@ Brain roadmap is dependency-first and paged. Feature lifecycle is a projection o
 For personal knowledge migration, use owner-authorized backup_export with profile PORTABLE_KNOWLEDGE. It excludes authentication/configuration sidecars, fences copied jobs and review leases, and disables copied watchers. The backup still contains private project content and must not be published. Never activate or replace a live database automatically.
 
 Project handoff supports summary_only and known_sections from the last fetched section_tokens. Fetch changed sections rather than repeating unchanged metadata; pagination uses the matching basis_revision/basis_token. Scope, role, locale and expansion mode are included in the fingerprint. Handoff never grants execution authority.
+
+## 0.1.0a36 ? Universal intelligence expansion
+
+- Expanded offline grammar catalog with partial recovery and explicit unsupported cases.
+- Added cross-file symbol relocation candidates with exact and structural matching, ambiguity and bounded-window reporting.
+- Added manifest adapters and ecosystem-specific version comparison, with conditional and unsupported cases separated.
+- Added selective transactional import from a verified backup, source-to-target mapping, conflict preview and durable provenance. Imported reviews are candidates, not confirmed local evidence.
+- Schema 30. No live project indexing or customer acceptance is implied by installation.
+
+Use language_coverage, symbol_relocations and knowledge_import_history for scoped reads. Selective merge is an owner operation through Settings or CLI; preview and explicit selection precede apply. Never infer complete semantics, runtime compatibility or confirmation from candidates.

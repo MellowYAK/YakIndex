@@ -68,3 +68,13 @@ Deep Intelligence shows source units, review state, graph resolution and impact 
 Extract the new bundle. Install to a fresh directory outside the canonical data root with python install.py --python PYTHON --install-dir NEW_INSTALL --no-shortcut. Activate with python upgrade.py --previous OLD_INSTALL --target NEW_INSTALL, using --db PATH when necessary. The Windows PowerShell installer also accepts -ActivateFrom and -Db. Activation preserves prior service configuration and records a backup before schema access. Do not assume a prior binary is compatible with a migrated database. If activation fails, retain both installations and the backup, inspect the deployment journal and use explicit owner-local recovery. Never blindly overwrite the live SQLite database.
 
 About displays the installed wheel digest, commit, build and installation times, and a bounded local activation journal. The journal is historical evidence, not a live health check or customer acceptance. Owner-local backup_export and backup_verify support recovery; backup_knowledge_materialize creates a separate portable knowledge copy, not an automatic live replacement. Portable exports contain private source and semantic content, so store them securely; credentials and local runtime activation are not transported. Windows activation and Linux runtime/customer acceptance are distinct; a shared bundle does not prove Linux runtime acceptance.
+
+## 0.1.0a36 ? Universal intelligence expansion
+
+- Expanded offline grammar catalog with partial recovery and explicit unsupported cases.
+- Added cross-file symbol relocation candidates with exact and structural matching, ambiguity and bounded-window reporting.
+- Added manifest adapters and ecosystem-specific version comparison, with conditional and unsupported cases separated.
+- Added selective transactional import from a verified backup, source-to-target mapping, conflict preview and durable provenance. Imported reviews are candidates, not confirmed local evidence.
+- Schema 30. No live project indexing or customer acceptance is implied by installation.
+
+Use language_coverage, symbol_relocations and knowledge_import_history for scoped reads. Selective merge is an owner operation through Settings or CLI; preview and explicit selection precede apply. Never infer complete semantics, runtime compatibility or confirmation from candidates.

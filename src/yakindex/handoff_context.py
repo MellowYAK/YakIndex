@@ -9,6 +9,7 @@ SCHEMA="yakindex.project-handoff/4"
 EXTRA_SECTIONS={"review_impact":"review_impact_list","deep_review":"review_units_list","localization":"metadata_list","graph_resolution":"graph_resolution_list"}
 # SQL fragments are internal constants, never supplied by a client.
 SECTIONS={
+    "knowledge_imports":("SELECT id,kind,source_root_id,source_id,payload_sha256,target_id,state,created_at FROM knowledge_import_event WHERE root_id=? ORDER BY rowid DESC","knowledge_import_history"),
     "assets":("SELECT id,path,kind,sha256,size,status,revision FROM asset WHERE root_id=? ORDER BY path,id","files_list"),
     "components":("SELECT id,name,responsibility FROM component WHERE root_id=? ORDER BY name,id","capabilities_list"),
     "capabilities":("SELECT id,component_id,parent_id,name,behavior,expected,semantic_state FROM capability WHERE root_id=? ORDER BY name,id","capability_get"),

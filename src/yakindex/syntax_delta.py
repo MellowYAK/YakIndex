@@ -6,7 +6,7 @@ import hashlib
 from .inventory import language
 
 GRAMMARS={
-    "JavaScript":("javascript","language"),"TypeScript":("typescript","language_typescript"),
+    "Python":("python","language"),"JavaScript":("javascript","language"),"TypeScript":("typescript","language_typescript"),
     "Go":("go","language"),"Rust":("rust","language"),"C":("c","language"),
     "C++":("cpp","language"),"C#":("c_sharp","language"),"Java":("java","language"),
     "Kotlin":("kotlin","language"),"Swift":("swift","language"),"Objective-C":("objc","language"),
@@ -16,6 +16,10 @@ GRAMMARS={
     "Fortran":("fortran","language"),"Zig":("zig","language"),"Groovy":("groovy","language"),
     "Verilog":("verilog","language"),
     "HTML":("html","language"),"CSS":("css","language"),"Batch":("batch","language"),
+}
+PACK_GRAMMARS={
+    "SQL":"sql","Vue":"vue","Svelte":"svelte","Dart":"dart","R":"r","Erlang":"erlang","Haskell":"haskell","OCaml":"ocaml","F#":"fsharp","Clojure":"clojure","Nim":"nim","Solidity":"solidity","COBOL":"cobol","Pascal":"pascal","Racket":"racket","Lisp":"commonlisp","Tcl":"tcl","VHDL":"vhdl","HCL":"hcl","GraphQL":"graphql","Protocol Buffers":"proto","CUDA":"cuda","WGSL":"wgsl","GLSL":"glsl","Make":"make","CMake":"cmake","Nix":"nix","D":"d","ActionScript":"actionscript","Elm":"elm","Dockerfile":"dockerfile",
+    "Ada":"ada","Agda":"agda","Apex":"apex","Astro":"astro","Bicep":"bicep","Cairo":"cairo","Capn Proto":"capnp","Clarity":"clarity","Fennel":"fennel","GDScript":"gdscript","Gleam":"gleam","Haxe":"haxe","HLSL":"hlsl","Janet":"janet","JSONnet":"jsonnet","LLVM IR":"llvm","Luau":"luau","Meson":"meson","Odin":"odin","Pony":"pony","PureScript":"purescript","Rego":"rego","Smithy":"smithy","Starlark":"starlark","Thrift":"thrift","Typst":"typst","WebAssembly Text":"wat","Yuck":"yuck"
 }
 DECLARATIONS=frozenset("""
 function_definition function_declaration function_item function_signature_item
@@ -30,6 +34,13 @@ object_declaration protocol_declaration extension_declaration actor_declaration
 singleton_method function_statement function_definition_statement subroutine
 subroutine_definition function_subprogram subroutine_subprogram program
 function_declaration_statement procedure_declaration package_declaration
+function_binding value_definition let_binding defun defmacro defmethod function_signature
+function_clause function_decl procedure_definition procedure_body subprogram_body
+task_definition task_declaration entity_declaration architecture_body
+rule_definition predicate_definition service_definition rpc_definition message_definition
+create_function create_procedure create_trigger create_view create_table
+component_declaration component_definition module_instantiation contract_declaration
+library_declaration event_definition modifier_definition mixin_definition
 """.split())
 IMPORTS=frozenset("""import_statement import_declaration import_from_statement
 import_header import_directive using_directive use_declaration use_statement
@@ -52,17 +63,26 @@ def grammar_spec(path):
     spec=GRAMMARS.get(lang)
     ext=Path(path).suffix.lower()
     if lang=="TypeScript" and ext==".tsx":spec=("typescript","language_tsx")
-    if lang=="Shell" and ext in {".fish",".zsh"}:return None
-    if lang=="CSS" and ext!=".css":return None
+    if lang=="Shell" and ext==".fish":spec=("pack","fish")
+    if lang=="Shell" and ext==".zsh":return None
+    if lang=="CSS" and ext==".scss":spec=("pack","scss")
+    if lang=="CSS" and ext not in {".css",".scss"}:return None
     if lang=="C" and ext==".h":lang="C/C++ header";spec=("cpp","language")
     if lang=="Objective-C" and ext==".mm":return None
+    if lang=="OCaml" and ext==".mli":spec=("pack","ocaml_interface")
+    if lang=="F#" and ext==".fsi":spec=("pack","fsharp_signature")
+    if lang=="Lisp" and ext==".el":spec=("pack","elisp")
+    if lang=="WebAssembly Text" and ext==".wast":spec=("pack","wast")
+    if lang=="Matlab":return None # .mlx is a container; .m is ambiguous.
+    if not spec and lang in PACK_GRAMMARS:spec=("pack",PACK_GRAMMARS[lang])
     if not spec:return None
     return lang,*spec
 
 @lru_cache(maxsize=64)
 def parser_identity(lang,module,entry):
     try:
-        return "tree-sitter:"+lang+":"+module+":"+entry+":"+metadata.version("tree-sitter")+":"+metadata.version("tree-sitter-"+module.replace("_","-"))+":syntax-v1"
+        package="tree-sitter-language-pack" if module=="pack" else "tree-sitter-"+module.replace("_","-")
+        return "tree-sitter:"+lang+":"+module+":"+entry+":"+metadata.version("tree-sitter")+":"+metadata.version(package)+":syntax-v2"
     except metadata.PackageNotFoundError:return None
 
 def identity(path):
@@ -79,6 +99,7 @@ def parser_bytes(data,path):
 @lru_cache(maxsize=64)
 def grammar(module,entry):
     from tree_sitter import Language
+    if module=="pack":return import_module("tree_sitter_language_pack").get_language(entry)
     return Language(getattr(import_module("tree_sitter_"+module),entry)())
 
 def digest(*parts):
@@ -97,10 +118,10 @@ def parse(data,path):
         data.decode("utf-8","strict")
         data=parser_bytes(data,path)
         tree=Parser(grammar(module,entry)).parse(data)
-    except (ImportError,AttributeError,ValueError,TypeError,UnicodeError):
+    except (ImportError,AttributeError,ValueError,TypeError,UnicodeError,LookupError,OSError):
         return {"state":"UNKNOWN","reason":"PARSER_UNAVAILABLE_OR_ENCODING","symbols":{}}
     root=tree.root_node
-    if root.has_error:return {"state":"UNKNOWN","reason":"PARSER_FAILED","symbols":{}}
+    partial=bool(root.has_error)
     symbols={};ambiguous=set();imports=[];calls=[];unmapped=0;visited=0
     def raw(n):return data[n.start_byte:n.end_byte]
     def short(n):
@@ -119,6 +140,37 @@ def parse(data,path):
                 v=short(child)
                 if v:return v
         return None
+    def name_node(n,wanted):
+        if not wanted:return None
+        stack=[n];seen=0
+        while stack and seen<128:
+            q=stack.pop();seen+=1
+            if q.type in NAME_NODES|{"word","function_name","alias"} and short(q)==wanted:return q
+            if q.child_by_field_name("body") is not None:
+                body=q.child_by_field_name("body")
+                stack.extend(reversed([ch for ch in q.named_children if ch!=body]))
+            else:stack.extend(reversed(q.named_children))
+        return None
+    def tokens(n,end=None,mask=None,shape=False,maximum=12000):
+        out=[];stack=[n];seen=0
+        while stack:
+            q=stack.pop();seen+=1
+            if seen>MAX_NODES:return None
+            if q.type in COMMENTS or end is not None and q.start_byte>=end:continue
+            if mask is not None and q==mask:
+                out.append(("NAME",""));continue
+            if q.child_count:
+                stack.extend(reversed(q.children));continue
+            if end is not None and q.end_byte>end:continue
+            value=b"" if shape and (q.type in NAME_NODES or any(x in q.type for x in ("literal","identifier","string","number"))) else raw(q)
+            out.append((q.type,value))
+            if len(out)>maximum:return None
+        return out
+    def token_digest(seq):
+        return digest(*(v for pair in seq for v in pair)) if seq is not None else None
+    def shape_features(seq):
+        if not seq or len(seq)<12:return []
+        return sorted({digest(*(v for pair in seq[i:i+4] for v in pair)) for i in range(len(seq)-3)})[:128]
     def declaration(n):
         nonlocal unmapped
         if n==root:return None,None
@@ -162,7 +214,9 @@ def parse(data,path):
         visited+=1
         if visited>MAX_NODES or depth>MAX_DEPTH:raise OverflowError
         if n.type in COMMENTS:return None
-        name,decl=declaration(n)
+        # Recover intact declarations in a partially malformed source, never
+        # represent an erroneous node as a complete declaration.
+        name,decl=declaration(n) if not n.has_error else (None,None)
         scope=(*parents,name) if name else parents
         children=[]
         for i,child in enumerate(n.children):
@@ -178,15 +232,23 @@ def parse(data,path):
             key=".".join(scope)
             body=next((b for field in BODY_FIELDS if (b:=decl.child_by_field_name(field)) is not None),None)
             end=body.start_byte if body is not None else decl.end_byte
-            # Signature includes exact header bytes: conservative on formatting changes.
-            sig=digest(n.type,data[n.start_byte:end])
+            # Keep signature identity separate from the name-free relocation
+            # identity; only mask the actual declaration identifier.
+            header=tokens(n,end=end)
+            sig=token_digest(header) or digest(n.type,data[n.start_byte:end])
+            own=name_node(n,name.rsplit(".",1)[-1])
+            relocation_sig=token_digest(tokens(n,end=end,mask=own)) if own is not None and own.end_byte<=end else None
+            body_tokens=tokens(body) if body is not None else None
+            shape_tokens=tokens(body,shape=True) if body is not None else None
             if key in symbols:ambiguous.add(key)
             symbols[key]={"kind":n.type,"start":n.start_point.row+1,"end":n.end_point.row+1,
-                          "signature":sig,"fingerprint":fp,"parents":list(parents)}
+                          "signature":sig,"relocation_signature":relocation_sig,"fingerprint":fp,"parents":list(parents),
+                          "body_fingerprint":token_digest(body_tokens),"body_size":len(body_tokens or []),
+                          "shape_features":shape_features(shape_tokens),"shape_fingerprint":token_digest(shape_tokens)}
         return fp
     try:module_fp=walk(root)
     except (OverflowError,RecursionError):return {"state":"UNKNOWN","reason":"PARSER_RESOURCE_LIMIT","symbols":{}}
-    return {"state":"PARSED","symbols":symbols,"ambiguous":sorted(ambiguous),
+    return {"state":"UNKNOWN" if partial else "PARSED","reason":"PARSER_PARTIAL_RECOVERED" if partial else None,"symbols":symbols,"ambiguous":sorted(ambiguous),
             "module_fingerprint":module_fp,"imports":imports,"call_hints":calls,
             "unmapped_declarations":unmapped,"language":lang,
             "symbol_coverage":"PARTIAL_STATIC_SYNTAX","parser_scope_assumption":"CPP_GRAMMAR_FOR_AMBIGUOUS_HEADER" if lang=="C/C++ header" else None,"runtime_verification":"NOT_RUN"}

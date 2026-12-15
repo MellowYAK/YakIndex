@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.1.0a36",
+    "status": "candidate",
+    "added": [
+      "Expanded bundled grammar coverage and explicit parser gaps.",
+      "Cross-file and cross-revision symbol relocation candidates.",
+      "Ecosystem-specific dependency comparison and manifest adapters.",
+      "Transactional selective knowledge import with provenance and review candidates."
+    ],
+    "fixed": [
+      "Partial syntax recovery and name-independent symbol signatures."
+    ],
+    "changed": [
+      "Schema 30; unsupported cases and ambiguous matches remain explicit; no automatic runtime verification or foreign review confirmation."
+    ]
+  },
+  {
     "version": "0.1.0a35",
     "status": "candidate",
     "added": [

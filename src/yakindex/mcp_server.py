@@ -170,6 +170,18 @@ def build(access):
         return access.call("review_unit_prior",root_id,unit_id=unit_id)
 
     @register()
+    def yakindex_symbol_relocations(root_id:str,revision:int|None=None,window:int=1,limit:int=100,offset:int=0)->dict:
+        """Project-wide retained-source relocation candidates, not confirmed moves."""
+        return access.call("symbol_relocations",root_id,revision=revision,window=window,limit=limit,offset=offset)
+    @register()
+    def yakindex_language_coverage(root_id:str)->dict:
+        """Actual indexed language and parser coverage, including explicit gaps."""
+        return access.call("language_coverage",root_id)
+    @register()
+    def yakindex_knowledge_import_history(root_id:str,limit:int=100,offset:int=0,detail_id:str|None=None)->dict:
+        """Read imported knowledge provenance in an authorized project."""
+        return access.call("knowledge_import_history",root_id,limit=limit,offset=offset,detail_id=detail_id)
+    @register()
     def yakindex_review_impact_list(root_id:str,limit:int=50,offset:int=0,history:bool=False)->dict:
         """List potential source-review invalidation from changed files, dependency graphs and declarations."""
         return access.call("review_impact_list",root_id,limit=limit,offset=offset,history=history)

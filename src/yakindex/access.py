@@ -5,10 +5,10 @@ from .workspace import uid
 
 DEFAULT_MCP_ROLE="write"
 
-READ={"review_impact_list","review_queue_status","review_unit_prior","metadata_get","metadata_list","graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
+READ={"symbol_relocations","language_coverage","knowledge_import_history","review_impact_list","review_queue_status","review_unit_prior","metadata_get","metadata_list","graph_resolution_list","review_units_list","feature_import_preview","project_overview","restore_inspect","workflows_list","evidence_search","feature_image_read","feature_handoff","activity","analysis_list","analysis_plan","asset_history","capabilities_list","capability_get","catalog_get","catalog_pending","catalog_plan","catalog_search","checkpoint_compare","checkpoints_list","export","feature_get","feature_history","feature_list","feature_reconcile","feature_roadmap","feature_search","feature_status","feature_suggest","file_events","file_read","files_list","graph_query","impact","installation_manifest","inventory_history","inventory_list","job_list","job_status","project_status","projects_list","request_audit","restore_events","search","transient_list","version_history","work_audit"}
 WRITE={"feature_image_put","feature_import","analysis_next","analysis_submit","catalog_submit","evidence_record","feature_create","feature_link","feature_update","index_refresh","inventory_put","work_prepare"}
 REVIEW={"review_queue_claim","review_queue_resume","review_queue_release","metadata_put","review_units_submit","work_finalize","analysis_batch_close","analysis_review","catalog_review","checkpoint_create","checkpoint_pin","checkpoint_restore","coverage_record","defect_record","feature_merge","job_cancel","repair_record","version_record"}
-OWNER={"root_rebind","backup_knowledge_materialize","restore_reconcile","release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
+OWNER={"knowledge_merge_browse","knowledge_merge_preview","knowledge_merge_apply","root_rebind","backup_knowledge_materialize","restore_reconcile","release_evidence_build","release_evidence_installed","customer_acceptance","retention_preview","retention_collect","backup_export","backup_verify","backup_materialize","checkpoint_materialize"}
 class Access:
     def __init__(self,db,roots,role="read",channel="local"):
         if role not in {"read","write","review","owner"}:raise ValueError("Invalid role")
@@ -54,6 +54,11 @@ class Access:
                     if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                     from .root_locations import rebind
                     data=rebind(svc,rid,args["expected_path"],args["destination"],args.get("displaced_root_id"),args.get("archive_path"))
+                elif op in {"knowledge_merge_browse","knowledge_merge_preview","knowledge_merge_apply"}:
+                    from . import knowledge_merge as km
+                    if op=="knowledge_merge_browse":data=km.browse(args["path"],args.get("source_root_id"),args.get("kind","FEATURE"),args.get("limit",100),args.get("offset",0))
+                    elif op=="knowledge_merge_preview":data=km.preview(svc,rid,args["path"],args["source_root_id"],args["items"])
+                    else:data=km.apply(svc,rid,args["path"],args["source_root_id"],args["items"],args["confirmation"])
                 elif op=="backup_knowledge_materialize":
                     if self.channel not in {"cli","local"}:raise ValueError("OWNER_LOCAL_OPERATION_REQUIRED")
                     data=backup.materialize_knowledge(args["path"],args["destination"],svc.db)
@@ -203,6 +208,12 @@ class Access:
                 elif op=="graph_resolution_list":
                     from . import graph_resolution
                     result=graph_resolution.listing(svc,rid,args.get("limit",100),args.get("offset",0),args.get("unresolved",True))
+                elif op in {"symbol_relocations","language_coverage"}:
+                    from . import symbol_relocation as sr
+                    result=sr.coverage(svc,rid) if op=="language_coverage" else sr.listing(svc,rid,args.get("revision"),args.get("window",1),args.get("limit",100),args.get("offset",0))
+                elif op=="knowledge_import_history":
+                    from . import knowledge_merge as km
+                    result=km.history(svc,rid,args.get("limit",100),args.get("offset",0),args.get("detail_id"))
                 elif op=="review_impact_list":
                     from . import review_impact
                     result=review_impact.listing(svc,rid,args.get("limit",50),args.get("offset",0),history=args.get("history",False))
