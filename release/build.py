@@ -4,11 +4,15 @@ import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,tomllib,zipfile
 from pathlib import Path
 def run(*args,cwd=None):subprocess.run(list(map(str,args)),cwd=cwd,check=True)
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--out",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--out",type=Path);p.add_argument("--archive-dir",type=Path);p.add_argument("--clean-staging",action="store_true");a=p.parse_args()
     repo=Path(__file__).resolve().parents[1]
     if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise ValueError("Commit source before building")
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
     out=a.out.resolve() if a.out else Path(tempfile.mkdtemp(prefix="yakindex-build-"))
+    if a.clean_staging and a.archive_dir is None:raise ValueError("Archive destination required before staging cleanup")
+    if out.is_relative_to(repo) or repo.is_relative_to(out):raise ValueError("Build staging must be outside source")
+    archive_dir=a.archive_dir.resolve() if a.archive_dir else None
+    if archive_dir and (archive_dir.is_relative_to(out) or out.is_relative_to(archive_dir) or archive_dir.is_relative_to(repo)):raise ValueError("Archive must be separate from source and staging")
     if a.out:out.mkdir(parents=True,exist_ok=False)
     (out/".yakindex-staging").write_text(json.dumps({"kind":"release-build","source_commit":head,"owner":"YakIndex"}),encoding="utf-8")
     archive=out/"source.zip";run("git","archive","--format=zip","--output="+str(archive),"HEAD",cwd=repo)
@@ -44,5 +48,17 @@ def main():
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
         for f in sorted(bundle.rglob("*")):
             if f.is_file():z.write(f,f.relative_to(bundle))
-    print(json.dumps({"source_commit":head,"zip":str(target),"sha256":hashlib.sha256(target.read_bytes()).hexdigest()}))
+    digest=hashlib.sha256(target.read_bytes()).hexdigest()
+    if archive_dir:
+        archive_dir.mkdir(parents=True,exist_ok=True);archived=archive_dir/target.name
+        if archived.exists():raise ValueError("Archive already exists")
+        with target.open("rb") as src,archived.open("xb") as dst:
+            shutil.copyfileobj(src,dst);dst.flush();os.fsync(dst.fileno())
+        if hashlib.sha256(archived.read_bytes()).hexdigest()!=digest:raise ValueError("Archive hash mismatch")
+        target=archived
+        if a.clean_staging:
+            marker=json.loads((out/".yakindex-staging").read_text(encoding="utf-8"))
+            if marker!={"kind":"release-build","source_commit":head,"owner":"YakIndex"}:raise ValueError("Staging ownership mismatch")
+            shutil.rmtree(out)
+    print(json.dumps({"source_commit":head,"zip":str(target),"sha256":digest,"staging_cleaned":bool(a.clean_staging)}))
 if __name__=="__main__":main()

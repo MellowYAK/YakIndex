@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.0a34",
+    "status": "candidate",
+    "added": [
+      "Journaled owner-local side-by-side activation with pre-migration backup and active-service identity checks.",
+      "Build archive output with ownership-checked optional staging cleanup."
+    ],
+    "fixed": [
+      "Install location must be separate from canonical data; uninstall refuses a different active version."
+    ],
+    "changed": [
+      "Explicit recovery required after incomplete activation; no automatic live database replacement."
+    ]
+  },
+  {
     "version": "0.1.0a33",
     "status": "candidate",
     "added": [

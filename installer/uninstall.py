@@ -10,6 +10,10 @@ def main():
     if a.db is None:
         a.db=Path(subprocess.check_output([str(py),"-c","from yakindex.storage import default_db;print(default_db())"],text=True).strip())
     if a.db.resolve().is_relative_to(root):raise ValueError("Database inside installation")
+    for module in ("launcher","mcp_control"):
+        active=json.loads(subprocess.check_output([str(py),"-m","yakindex."+module,"status","--db",str(a.db)],text=True))
+        if active["state"] not in {"ACTIVE","STOPPED"} or active["state"]=="ACTIVE" and active["version"]!=marker["version"]:
+            raise ValueError("Different or unreachable active installation; stop it explicitly before removal")
     if os.name=="nt" and (root/"YakIndex.exe").is_file():
         subprocess.run([str(root/"YakIndex.exe"),"--close-existing","--db",str(a.db)],check=True)
         subprocess.run([str(root/"YakIndex.exe"),"--remove-shortcut"],check=True)

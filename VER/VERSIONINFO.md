@@ -1,3 +1,10 @@
+# 0.1.0a34
+
+- Journaled side-by-side upgrade and owner-local pre-migration backup.
+- Preserve service configuration; distinguish activation from customer acceptance.
+- Separate installation and data paths; prevent uninstall of another active release.
+- Archive build ZIP before optional owned staging cleanup.
+
 ## 0.1.0a33 - Contextual navigation and localization
 
 - Add a dedicated Brain screen and linked source/capability/feature navigation with back history.
