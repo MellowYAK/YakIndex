@@ -47,3 +47,5 @@ Installation manifest accepts scope, target_os and offset. Target OS is an annot
 Brain roadmap is dependency-first and paged. Feature lifecycle is a projection of recorded source and delivery evidence, not a new authority or acceptance. Pass preview_hash from feature_import_preview when confirming the same items and source_ref. Original ideas and decisions are preserved; do not execute imported text.
 
 For personal knowledge migration, use owner-authorized backup_export with profile PORTABLE_KNOWLEDGE. It excludes authentication/configuration sidecars, fences copied jobs and review leases, and disables copied watchers. The backup still contains private project content and must not be published. Never activate or replace a live database automatically.
+
+Project handoff supports summary_only and known_sections from the last fetched section_tokens. Fetch changed sections rather than repeating unchanged metadata; pagination uses the matching basis_revision/basis_token. Scope, role, locale and expansion mode are included in the fingerprint. Handoff never grants execution authority.

@@ -5,7 +5,7 @@ from .workspace import now
 from . import universal_workflow,ledger,graph
 from .request_audit import current_request
 
-SCHEMA="yakindex.project-handoff/3"
+SCHEMA="yakindex.project-handoff/4"
 EXTRA_SECTIONS={"review_impact":"review_impact_list","deep_review":"review_units_list","localization":"metadata_list","graph_resolution":"graph_resolution_list"}
 # SQL fragments are internal constants, never supplied by a client.
 SECTIONS={
@@ -41,39 +41,65 @@ def safe_text(value):
     value=re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+","Bearer [redacted]",value)
     return value
 def sanitize(x):
-    if isinstance(x,dict):return {k:sanitize(v) for k,v in x.items() if k not in {"lease_owner","request_key","token","password","secret","api_key","credential","content"}}
+    if isinstance(x,dict):return {k:sanitize(v) for k,v in x.items() if str(k).casefold() not in {"lease_owner","request_key","token","password","secret","api_key","credential","content","lease_token","claim_token","token_hash","authorization","access_token","refresh_token","client_secret"}}
     if isinstance(x,list):return [sanitize(v) for v in x]
     return safe_text(x)
+def _digest_rows(c,rid,sql):
+    h=hashlib.sha256()
+    for row in c.execute(sql,(rid,)):
+        h.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
+        h.update(bytes([10]))
+    return h.hexdigest()
+
+def context_fingerprints(c,rid,basis,locale,role,expanded):
+    """Hash retained metadata, including conservative dependencies of derived sections."""
+    raw={k:_digest_rows(c,rid,sql) for k,(sql,_) in SECTIONS.items()}
+    extra={
+        "feature_data":"SELECT * FROM future_feature WHERE root_id=? ORDER BY rowid",
+        "annotations":"SELECT * FROM asset_annotation WHERE root_id=? ORDER BY rowid",
+        "proposal_data":"SELECT * FROM proposal WHERE root_id=? ORDER BY rowid",
+        "coverage":"SELECT * FROM analysis_coverage WHERE root_id=? ORDER BY rowid",
+        "profiles":"SELECT * FROM functional_profile WHERE root_id=? ORDER BY rowid",
+        "inventory_annotations":"SELECT * FROM project_record_annotation WHERE root_id=? ORDER BY rowid",
+        "reconciliation":"SELECT * FROM feature_reconciliation WHERE root_id=? ORDER BY rowid",
+        "localization":"SELECT * FROM localized_metadata_event WHERE root_id=? ORDER BY rowid",
+        "deep_snapshots":"SELECT * FROM deep_snapshot WHERE root_id=? ORDER BY rowid",
+        "deep_heads":"SELECT * FROM deep_head WHERE root_id=? ORDER BY rowid",
+        "version_events":"SELECT e.* FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY e.rowid",
+        "workflow_features":"SELECT w.* FROM work_session_feature w JOIN work_session s ON s.id=w.session_id WHERE s.root_id=? ORDER BY w.session_id,w.feature_id",
+        "evidence_provenance":"SELECT * FROM evidence_provenance WHERE root_id=? ORDER BY rowid",
+        "graph_head":"SELECT * FROM graph_head WHERE root_id=?",
+        "graph_attempt":"SELECT * FROM graph_attempt WHERE root_id=? ORDER BY revision",
+        "deep_events":"SELECT e.* FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid",
+        "graph_edges":"SELECT ordinal,source,target,relation,data FROM graph_edge WHERE root_id=? ORDER BY ordinal",
+        "review_impact":"SELECT * FROM deep_review_impact WHERE root_id=? ORDER BY asset_id",
+        "impact_history":"SELECT * FROM deep_review_impact_history WHERE root_id=? ORDER BY revision,asset_id",
+        "queue":"SELECT id,basis,actor,created_at,expires_at,state,lease_seconds FROM deep_review_batch WHERE root_id=? ORDER BY id",
+        "root_identity":"SELECT r.*,p.name,p.repo_identity FROM root r JOIN project p ON p.id=r.project_id WHERE r.id=?",
+    }
+    for k,sql in extra.items():raw[k]=_digest_rows(c,rid,sql)
+    dependencies={
+        "features":("feature_data","feature_links","feature_dependencies","decisions","images","reconciliation","assets","capabilities","versions","version_events","localization"),
+        "versions":("version_events","assets","changes"),
+        "capabilities":("profiles","source_links","assets","localization"),
+        "evidence":("evidence_provenance",),
+        "deep_review":("deep_snapshots","deep_heads","deep_events","assets","review_impact","capabilities"),
+        "localization":("feature_data","assets","annotations","capabilities","dependencies","profiles","localization"),
+        "graph_resolution":("graph_head","graph_attempt","graph_edges","assets","dependencies"),
+        "review_impact":("impact_history","deep_events","deep_heads","assets"),
+        "workflows":("workflow_features","workflow_events"),
+        "dependencies":("inventory_annotations",),
+    }
+    def digest(v):return hashlib.sha256(json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    identity={"schema":SCHEMA,"root":rid,"locale":locale,"role":role,"expanded":expanded,"root_identity":raw["root_identity"]}
+    sections={}
+    for k in [*SECTIONS,*EXTRA_SECTIONS]:
+        keys={k,*dependencies.get(k,())}
+        sections[k]=digest({**identity,"section":k,"digests":{x:raw[x] for x in keys if x in raw}})
+    return digest({**identity,"basis":basis,"digests":raw}),sections
+
 def token(c,rid,basis):
-    """Bind continuation to actual scoped content, excluding request telemetry."""
-    digest=hashlib.sha256()
-    digest.update(str(basis).encode())
-    # Stable queries use explicit order, never raw source bytes or image blobs.
-    for section,(sql,_) in SECTIONS.items():
-        digest.update(section.encode())
-        for row in c.execute(sql,(rid,)):
-            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
-            digest.update(b"\n")
-    for table in ("future_feature","asset_annotation","proposal","analysis_coverage","functional_profile","project_record_annotation","feature_reconciliation","localized_metadata_event","deep_snapshot","deep_head"):
-        digest.update(table.encode())
-        for row in c.execute("SELECT * FROM "+table+" WHERE root_id=? ORDER BY rowid",(rid,)):
-            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
-            digest.update(b"\n")
-    for sql in (
-        "SELECT e.* FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY e.rowid",
-        "SELECT w.* FROM work_session_feature w JOIN work_session s ON s.id=w.session_id WHERE s.root_id=? ORDER BY w.session_id,w.feature_id",
-        "SELECT p.* FROM evidence_provenance p WHERE p.root_id=? ORDER BY p.rowid",
-        "SELECT x.* FROM graph_head x WHERE x.root_id=?",
-        "SELECT x.* FROM graph_attempt x WHERE x.root_id=? ORDER BY x.revision",
-        "SELECT e.* FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid",
-        "SELECT ordinal,source,target,relation,data FROM graph_edge WHERE root_id=? ORDER BY ordinal",
-        "SELECT * FROM deep_review_impact WHERE root_id=? ORDER BY asset_id",
-        "SELECT * FROM deep_review_impact_history WHERE root_id=? ORDER BY revision,asset_id",
-    ):
-        for row in c.execute(sql,(rid,)):
-            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
-            digest.update(b"\n")
-    return digest.hexdigest()
+    return context_fingerprints(c,rid,basis,"en","read",False)[0]
 def version_identity(c,rid,kind):
     r=c.execute("""SELECT p.commit_id,p.observed_at,p.metadata,e.version_id FROM evidence_provenance p JOIN evidence e ON e.id=p.evidence_id WHERE p.root_id=? AND p.kind=? AND e.trust='LOCAL_OBSERVATION' ORDER BY p.rowid DESC LIMIT 1""",(rid,kind)).fetchone()
     if not r:return {"state":"NOT_OBSERVED_FOR_PROJECT"}
@@ -126,24 +152,27 @@ def metrics(s,rid):
     except (ValueError,TypeError):scan={}
     jobs=[dict(r) for r in c.execute("SELECT state,count(*) AS count FROM index_job WHERE root_id=? GROUP BY state",(rid,))]
     return {"request_counts":request,"jobs":jobs,"latest_scan":{k:scan.get(k) for k in ("observed","counts","hash_stats","dependency_stats","semantic_delta","graph")},"batches":c.execute("SELECT count(*) FROM analysis_batch WHERE root_id=?",(rid,)).fetchone()[0],"proposals":c.execute("SELECT count(*) FROM proposal WHERE root_id=?",(rid,)).fetchone()[0],"scope":"RETAINED_METADATA_ONLY","response_measurement":"SERIALIZED_JSON_BYTES_NOT_WIRE_BYTES","source_measurement":"EXPLICIT_FILE_READ_BYTES","token_telemetry":"NOT_OBSERVED"}
-def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None,expected_token=None):
+def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,expected_revision=None,expected_token=None,known_sections=None,summary_only=False):
     root=dict(s.root(rid));c=s.conn;limit=min(100,max(1,int(limit)));offset=max(0,int(offset))
     if section is not None and section not in SECTIONS and section not in EXTRA_SECTIONS:raise ValueError("Invalid handoff section")
     if not section and offset:raise ValueError("Pagination requires section")
     if offset and (expected_revision is None or not expected_token):raise ValueError("HANDOFF_CONTEXT_REQUIRED")
+    if type(summary_only) is not bool or (offset and (summary_only or known_sections is not None)):raise ValueError("HANDOFF_INVALID_CONTEXT_MODE")
+    if known_sections is not None:
+        if not isinstance(known_sections,dict) or set(known_sections)-set(SECTIONS)-set(EXTRA_SECTIONS) or any(not isinstance(v,str) or not re.fullmatch(r"[0-9a-f]{64}",v) for v in known_sections.values()):raise ValueError("HANDOFF_INVALID_SECTION_FINGERPRINT")
     own_transaction=not c.in_transaction
     if own_transaction:c.execute("BEGIN")
     try:
         audit=universal_workflow.status(s,rid,role,limit=4);basis=audit["basis_revision"]
         if expected_revision is not None and expected_revision!=basis:raise ValueError("STALE handoff revision")
         from .preferences import language
-        stamp=hashlib.sha256((token(c,rid,basis)+":"+language(s.db)).encode()).hexdigest()
+        stamp,section_tokens=context_fingerprints(c,rid,basis,language(s.db),role,expanded)
         if expected_token is not None and expected_token!=stamp:raise ValueError("STALE handoff context")
         g=c.execute("SELECT revision,commit_id,branch,scanned_at FROM generation WHERE root_id=? ORDER BY revision DESC LIMIT 1",(rid,)).fetchone()
         project=c.execute("SELECT id,name,repo_identity FROM project WHERE id=?",(root["project_id"],)).fetchone()
         result={"schema":SCHEMA,"generated_at":now(),"snapshot_only":True,"is_backup":False,"execution_authorized":False,"root":root,"project":dict(project),"source_identity":dict(g) if g else None,"installed_identity":version_identity(c,rid,"DEPLOYMENT"),"active_identity":version_identity(c,rid,"ACTIVATION"),"basis_revision":basis,"basis_token":stamp,"role":role,"scope":[rid],"workflow_id":audit["workflow_id"],"state":audit["state"],"blocker":audit["blocker"],"next_action":audit["next_action"],"can_continue":audit["can_continue"],"coverage":audit["functional_coverage"],"technical":audit["technical"],"recovery":audit["recovery"],"brain_counts":audit["project_brain"]["counts"],"ledger_gaps":audit["ledger_gaps"],"inventory_manifest":audit["inventory_manifest"],"metrics":metrics(s,rid),"image_bytes_included":False,"evidence_bytes_included":False,"request_id":current_request.get()}
         from .onboarding import instructions
-        result["agent_protocol"]=instructions()
+        result["agent_protocol"]=instructions() if not summary_only else None
         result["purpose"]=None
         result["deep_review"]=audit["deep_review"]
         result["review_queue"]=audit["review_queue"]
@@ -155,7 +184,13 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
             folders[row[0].rsplit("/",1)[0] if "/" in row[0] else "."]+=1
         result["folders"]={"items":[{"path":p,"files":n} for p,n in sorted(folders.items())[:limit]],"total":len(folders)}
         selected=[section] if section else [*SECTIONS,*EXTRA_SECTIONS]
-        result["sections"]={k:page(s,rid,k,limit,offset if section else 0,expanded) for k in selected}
+        changed=[k for k in selected if known_sections is None or known_sections.get(k)!=section_tokens[k]]
+        result["section_tokens"]=section_tokens
+        result["changed_sections"]=changed
+        result["unchanged_sections"]=[k for k in selected if k not in changed]
+        result["context_mode"]="SUMMARY_ONLY" if summary_only else "CHANGED_SECTIONS" if known_sections is not None else "FULL_PAGE"
+        result["sections"]={} if summary_only else {k:page(s,rid,k,limit,offset if section else 0,expanded) for k in changed}
+        result["continuation"]={"basis_revision":basis,"basis_token":stamp,"workflow_id":audit["workflow_id"],"next_action":audit["next_action"],"execution_authorized":False}
         if own_transaction:c.commit()
         return sanitize(result)
     except BaseException:

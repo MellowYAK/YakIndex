@@ -1,3 +1,10 @@
+## 0.1.0a32 - Incremental agent continuity
+
+- Add summary-only and changed-section handoff using root-, role-, locale- and mode-bound fingerprints.
+- Retain global basis fencing for pagination, return workflow identity and next action without execution authority.
+- Exclude explicit credential and lease fields from handoff; extend shared MCP/API and Work Center export.
+- Handoff schema 4; DB schema 29 retained. No token savings inferred without measurement.
+
 ## 0.1.0a31 - Portable knowledge and recovery protection
 
 - Export a private PORTABLE_KNOWLEDGE backup from the canonical store; exclude local authentication/configuration sidecars, invalidate copied review credentials, fence copied jobs and disable all copied watchers.

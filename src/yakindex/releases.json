@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a32",
+    "status": "candidate",
+    "added": [
+      "Summary-only and changed-section project handoff, per-section fingerprints, shared MCP/API and localized Work Center export."
+    ],
+    "fixed": [
+      "Scope, role, locale and expanded mode bound to context identity; explicit credential fields excluded from handoff."
+    ],
+    "changed": [
+      "Handoff schema 4, DB schema 29 retained; context data does not authorize execution."
+    ]
+  },
+  {
     "version": "0.1.0a31",
     "status": "candidate",
     "added": [

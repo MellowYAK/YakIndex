@@ -63,8 +63,8 @@ def build(access):
     @register()
     def yakindex_feature_import_preview(root_id:str,items:list[dict],source_ref:str="")->dict:return access.call("feature_import_preview",root_id,items=items,source_ref=source_ref)
     @register()
-    def yakindex_feature_handoff(root_id:str,view:str="features",format:str="json",limit:int=20,offset:int=0,section:str|None=None,expanded:bool=False,expected_revision:int|None=None,expected_token:str|None=None)->dict:
-        return access.call("feature_handoff",root_id,view=view,format=format,limit=limit,offset=offset,section=section,expanded=expanded,expected_revision=expected_revision,expected_token=expected_token)
+    def yakindex_feature_handoff(root_id:str,view:str="features",format:str="json",limit:int=20,offset:int=0,section:str|None=None,expanded:bool=False,expected_revision:int|None=None,expected_token:str|None=None,known_sections:dict|None=None,summary_only:bool=False)->dict:
+        return access.call("feature_handoff",root_id,view=view,format=format,limit=limit,offset=offset,section=section,expanded=expanded,expected_revision=expected_revision,expected_token=expected_token,known_sections=known_sections,summary_only=summary_only)
     @register()
     def yakindex_project_overview(root_id:str)->dict:
         return access.call("project_overview",root_id)

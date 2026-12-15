@@ -117,9 +117,9 @@ class Access:
                     elif op=="feature_handoff":
                         if args.get("view")=="project":
                             from . import handoff_context as h
-                            result=h.snapshot(svc,rid,self.role,args.get("limit",20),args.get("offset",0),args.get("section"),args.get("expanded",False),args.get("expected_revision"),args.get("expected_token"))
+                            result=h.snapshot(svc,rid,self.role,args.get("limit",20),args.get("offset",0),args.get("section"),args.get("expanded",False),args.get("expected_revision"),args.get("expected_token"),args.get("known_sections"),args.get("summary_only",False))
                             if args.get("format","json")=="markdown":
-                                result={"format":"markdown","basis_revision":result["basis_revision"],"basis_token":result["basis_token"],"sections":{k:{"next_cursor":v["next_cursor"]} for k,v in result["sections"].items()},"text":h.markdown(result)}
+                                result={"format":"markdown","basis_revision":result["basis_revision"],"basis_token":result["basis_token"],"section_tokens":result["section_tokens"],"changed_sections":result["changed_sections"],"unchanged_sections":result["unchanged_sections"],"context_mode":result["context_mode"],"sections":{k:{"next_cursor":v["next_cursor"]} for k,v in result["sections"].items()},"text":h.markdown(result)}
                             elif args.get("format","json")=="both":
                                 result={"snapshot":result,"text":h.markdown(result)}
                             elif args.get("format","json")!="json":raise ValueError("Invalid handoff format")
