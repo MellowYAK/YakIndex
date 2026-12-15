@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.1.0a38",
+    "status": "candidate",
+    "added": [
+      "Source-bound capability proposals generated from imported knowledge using canonical local review.",
+      "Selective capability version and historical evidence import.",
+      "Editable imported semantic review drafts."
+    ],
+    "changed": [
+      "Foreign evidence and runtime approvals remain historical; exact local review is required for confirmation. Schema 30 retained."
+    ]
+  },
+  {
     "version": "0.1.0a37",
     "status": "candidate",
     "added": [

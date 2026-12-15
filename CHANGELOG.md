@@ -1,3 +1,10 @@
+## 0.1.0a38 - Actionable knowledge continuity
+
+- Source-bound imported capability proposals use the existing semantic review workflow when all source links map to current exact hashes.
+- Historical capability versions and evidence are individually selectable and preserved with provenance, without inheriting local verification status.
+- Imported semantic reviews can populate an editable draft without transferring classification, capability identifiers or approval.
+- Schema 30 retained; no background execution or automatic foreign runtime confirmation.
+
 ## 0.1.0a37 - Universal intelligence continuation
 
 - Source-bound lexical and structural facts with compiler-derived Python symbol bindings, named grammar-node coverage, and scoped API/MCP and UI access.

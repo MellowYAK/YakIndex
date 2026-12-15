@@ -88,3 +88,10 @@ Use language_coverage, symbol_relocations and knowledge_import_history for scope
 - Existing schema 30 retained. Source and runtime evidence remain distinct. No automatic execution of project code or foreign review confirmation.
 
 Use semantic_facts with asset ID, current hash and optional source line range. Imported inventory descriptions and translations never replace conflicting local values. Reimporting previously selected features can reconcile previously unavailable prerequisite links.
+
+## 0.1.0a38 - Actionable knowledge continuity
+
+- Source-bound imported capability proposals use the existing semantic review workflow when all source links map to current exact hashes.
+- Historical capability versions and evidence are individually selectable and preserved with provenance, without inheriting local verification status.
+- Imported semantic reviews can populate an editable draft without transferring classification, capability identifiers or approval.
+- Schema 30 retained; no background execution or automatic foreign runtime confirmation.

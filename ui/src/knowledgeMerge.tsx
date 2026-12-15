@@ -5,7 +5,7 @@ import type {ScreenProps} from "./main";
 import {Json} from "./structural";
 
 type Props=Pick<ScreenProps,"rid"|"t"|"run">;
-const kinds=["FEATURE","CATALOG","DEEP_REVIEW","CAPABILITY","METADATA","INVENTORY"] as const;
+const kinds=["FEATURE","CATALOG","DEEP_REVIEW","CAPABILITY","METADATA","INVENTORY","VERSION","EVIDENCE"] as const;
 export function KnowledgeMergePanel({rid,t,run}:Props){
  const [path,setPath]=useState(""),[source,setSource]=useState(""),[kind,setKind]=useState<string>("FEATURE"),[browse,setBrowse]=useState<Data>(null),[offset,setOffset]=useState(0),[selected,setSelected]=useState<Record<string,Data>>({}),[plan,setPlan]=useState<Data>(null),[result,setResult]=useState<Data>(null),[history,setHistory]=useState<Data>(null),[detail,setDetail]=useState<Data>(null),[busy,setBusy]=useState(false);
  const items=Object.values(selected);

@@ -10,7 +10,7 @@ SCHEMA=(
     "CREATE INDEX knowledge_import_root ON knowledge_import_event(root_id,created_at,id)",
     "CREATE INDEX knowledge_import_target ON knowledge_import_event(root_id,kind,target_id)"
 )
-KINDS=("FEATURE","CATALOG","DEEP_REVIEW","CAPABILITY","METADATA","INVENTORY")
+KINDS=("FEATURE","CATALOG","DEEP_REVIEW","CAPABILITY","METADATA","INVENTORY","VERSION","EVIDENCE")
 def enc(v):return json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(",",":"))
 def digest(v):return hashlib.sha256(enc(v).encode("utf-8")).hexdigest()
 def tables(c):return {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -38,7 +38,9 @@ QUERIES={
     "DEEP_REVIEW":("deep_review_event","SELECT e.id,d.path||':'||u.start_line||' '||u.name AS label,e.classification AS state FROM deep_review_event e JOIN deep_unit u ON u.id=e.unit_id JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? ORDER BY e.rowid DESC"),
     "CAPABILITY":("capability","SELECT id,name AS label,semantic_state AS state FROM capability WHERE root_id=? ORDER BY name,id"),
     "METADATA":("localized_metadata_event","SELECT id,target_kind||':'||target_id||' '||language AS label,language AS state FROM localized_metadata_event WHERE root_id=? ORDER BY rowid DESC"),
-    "INVENTORY":("project_record_annotation","SELECT id,ecosystem||':'||name AS label,kind AS state FROM project_record_annotation WHERE root_id=? ORDER BY name,id")
+    "INVENTORY":("project_record_annotation","SELECT id,ecosystem||':'||name AS label,kind AS state FROM project_record_annotation WHERE root_id=? ORDER BY name,id"),
+    "VERSION":("capability_version","SELECT v.id,k.name||' '||v.human_version AS label,'HISTORICAL' AS state FROM capability_version v JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY v.rowid DESC"),
+    "EVIDENCE":("evidence","SELECT e.id,k.name||': '||e.check_name AS label,e.result AS state FROM evidence e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY e.rowid DESC")
 }
 
 def browse(path,source_root_id=None,kind="FEATURE",limit=100,offset=0):
@@ -77,6 +79,11 @@ def entry(c,rid,kind,ident,include_images=False):
                 ctx,original,basis,_=lm.target(c,rid,v["target_kind"],v["target_id"])
                 v["source_context"]=ctx;v["source_original"]=original;v["source_basis_current"]=basis==v["basis"]
             except ValueError:v["source_basis_current"]=False
+    elif kind=="VERSION":
+        v=row(c,"SELECT v.*,k.name AS capability_name FROM capability_version v JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? AND v.id=?",(rid,ident))
+    elif kind=="EVIDENCE":
+        v=row(c,"SELECT e.*,v.capability_id,v.human_version,k.name AS capability_name FROM evidence e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? AND e.id=?",(rid,ident))
+        if v and "evidence_provenance" in tables(c):v["provenance"]=row(c,"SELECT * FROM evidence_provenance WHERE evidence_id=? AND root_id=?",(ident,rid))
     else:v=row(c,"SELECT * FROM project_record_annotation WHERE root_id=? AND id=?",(rid,ident))
     if not v:raise ValueError("MERGE_RECORD_OUTSIDE_SOURCE")
     if len(enc(v).encode("utf-8"))>2_000_000:raise ValueError("MERGE_RECORD_LIMIT")
@@ -157,6 +164,45 @@ def metadata_plan(c,rid,source_rid,v):
         return {"id":target["id"],"kind":kind,"basis":basis,"language":v["language"],"payload":payload,"existing_id":old["id"] if old else None,"existing_matches":bool(old and json.loads(old["payload"])==payload)}
     except (ValueError,TypeError,KeyError):return None
 
+def capability_plan(c,rid,v,generation):
+    if v.get("semantic_state")!="CONFIRMED" or not generation or not v.get("component"):return None
+    comp=v["component"];links=[];assets=[];seen=set()
+    if not 1<=len(v["source_links"])<=8:return None
+    for l in v["source_links"]:
+        a=target_asset(c,rid,l)
+        if not a or a["id"] in seen:return None
+        info=row(c,"SELECT id,path,sha256,size,kind FROM asset WHERE root_id=? AND id=? AND status='present'",(rid,a["id"]))
+        if not info or info["kind"]!="source" or info["size"] is None or info["size"]>2000000:return None
+        try:ev=json.loads(l["evidence"])
+        except (ValueError,TypeError):return None
+        start,end=ev.get("start"),ev.get("end")
+        if type(start) is not int or type(end) is not int or not 1<=start<=end or not l.get("purpose"):return None
+        seen.add(a["id"]);assets.append({k:info[k] for k in ("id","path","sha256","size")})
+        links.append({"asset_id":a["id"],"sha256":a["sha256"],"start":start,"end":end,"purpose":l["purpose"]})
+    if v.get("parent_id"):return None # hierarchy must be mapped explicitly
+    existing=row(c,"SELECT k.id,k.behavior,k.expected,k.semantic_state FROM capability k JOIN component co ON co.id=k.component_id AND co.root_id=k.root_id WHERE k.root_id=? AND co.name=? AND k.name=?",(rid,comp["name"],v["name"]))
+    if existing and (existing["behavior"]!=v["behavior"] or existing["expected"]!=v["expected"]):return None
+    payload={"component":comp["name"],"responsibility":comp["responsibility"],"name":v["name"],"behavior":v["behavior"],"expected":v["expected"],"confidence":"LOW","unknowns":"Imported historical semantic claim; exact source links remapped. Local review required; runtime behavior not inferred.","links":links}
+    from . import semantics
+    try:
+        for k,n in (("component",100),("responsibility",1000),("name",160),("behavior",4000),("expected",2000),("confidence",20),("unknowns",2000)):semantics._text(payload,k,n)
+        for l in links:semantics._text(l,"purpose",1000)
+    except ValueError:return None
+    return {"assets":assets,"payload":payload,"existing":existing}
+
+def put_capability(s,rid,detail,generation,actor):
+    from . import semantics
+    plan=detail.get("capability_proposal")
+    if not plan:return None,"REVIEW_REQUIRED"
+    c=s.conn;bid=uid();pid=uid();payload=plan["payload"]
+    try:semantics._validate(s,rid,{"assets":enc(plan["assets"])},payload)
+    except (ValueError,OSError,UnicodeError):return None,"REVIEW_REQUIRED"
+    c.execute("INSERT INTO analysis_batch(id,root_id,basis,assets,state,created_at,request_id) VALUES(?,?,?,?,?,?,NULL)",(bid,rid,generation,semantics._json(plan["assets"]),"SUBMITTED",now()))
+    fingerprint=hashlib.sha256(semantics._json([rid,bid,generation,payload]).encode()).hexdigest()
+    c.execute("INSERT INTO proposal VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",(pid,bid,rid,fingerprint,actor,semantics._json(payload),"PROPOSED",now()))
+    semantics._event(s,rid,"PROPOSED",pid,actor,{"basis":generation,"digest":fingerprint,"origin":"KNOWLEDGE_IMPORT"})
+    return pid,"CAPABILITY_PROPOSED"
+
 def plan(s,rid,sc,source_hash,source_rid,items):
     s.root(rid);c=s.conn
     sr=row(sc,"SELECT r.id,p.name,p.repo_identity FROM root r JOIN project p ON p.id=r.project_id WHERE r.id=?",(source_rid,))
@@ -194,7 +240,9 @@ def plan(s,rid,sc,source_hash,source_rid,items):
             if k=="DEEP_REVIEW" or a is None:detail["state"]="REVIEW_REQUIRED"
         elif k=="CAPABILITY":
             matches=c.execute("SELECT id,name,semantic_state FROM capability WHERE root_id=? AND name=? ORDER BY id LIMIT 2",(rid,v["name"])).fetchall()
-            detail["target"]=dict(matches[0]) if len(matches)==1 else None;detail["state"]="REVIEW_REQUIRED"
+            detail["target"]=dict(matches[0]) if len(matches)==1 else None
+            detail["capability_proposal"]=capability_plan(c,rid,v,generation)
+            detail["state"]="READY" if detail["capability_proposal"] else "REVIEW_REQUIRED"
         elif k=="INVENTORY":
             detail["target"]=row(c,"SELECT id,name,fingerprint FROM project_record WHERE root_id=? AND kind=? AND ecosystem=? AND scope=? AND name=? AND state='CURRENT'",(rid,v["kind"],v["ecosystem"],v["scope"],v["name"]))
             detail["inventory_merge"]=inventory_plan(c,rid,v,detail["target"])
@@ -203,7 +251,7 @@ def plan(s,rid,sc,source_hash,source_rid,items):
             detail["target"]=metadata_plan(c,rid,source_rid,v)
             detail["state"]="READY" if detail["target"] and (not detail["target"]["existing_id"] or detail["target"]["existing_matches"]) else "REVIEW_REQUIRED"
         else:detail["state"]="REVIEW_REQUIRED"
-        detail["label"]=v.get("title") or v.get("path") or v.get("name") or v.get("target_kind") or i
+        detail["label"]=v.get("title") or v.get("path") or v.get("name") or v.get("target_kind") or v.get("capability_name") or i
         records.append((detail,v))
     if image_bytes>20*1024*1024:raise ValueError("MERGE_IMAGE_LIMIT")
     result={"source_db_hash":source_hash,"source_root":sr,"target_root":dr,"target_generation":generation,"items":[d for d,_ in records],"image_bytes":image_bytes,"automatic_activation":False,"runtime_verification":"NOT_INFERRED","conflicts":sum(d["state"].startswith("CONFLICT") for d,_ in records)}
@@ -323,6 +371,8 @@ def apply(s,rid,path,source_root_id,items,confirmation):
                 elif k=="INVENTORY":
                     target,state=put_inventory(c,rid,v,detail);inventory_changed|=state=="INVENTORY_METADATA_MERGED"
                 elif k=="METADATA":target,state=put_metadata(c,rid,v,detail,actor)
+                elif k=="CAPABILITY":target,state=put_capability(s,rid,detail,result["target_generation"],actor)
+                elif k in {"VERSION","EVIDENCE"}:target,state=None,"HISTORICAL_EVIDENCE_IMPORTED"
                 event=uid()
                 c.execute("INSERT INTO knowledge_import_event VALUES(?,?,?,?,?,?,?,?,?,?,?)",(event,rid,h,source_root_id,k,ident,detail["payload_sha256"],enc(v),target,state,now()))
                 out.append({"id":event,"kind":k,"source_id":ident,"target_id":target,"state":state})
