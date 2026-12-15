@@ -121,10 +121,10 @@ def asset_context(s,rid,aid,limit=20):
         ORDER BY f.number LIMIT ?""",(rid,aid,aid,limit))]
     from .semantic_delta import context
     dependencies=[]
-    for row in c.execute("SELECT id,payload,state FROM project_record WHERE root_id=?",(rid,)):
-        record=json.loads(row["payload"]);ann=record.get("annotation",{})
-        if aid in ann.get("asset_ids",[]) or any(o["path"]==a["path"] for o in record.get("observations",[])) or set(ann.get("capability_ids",[]))&{k["id"] for k in caps}:
-            dependencies.append({"id":row["id"],"name":record["name"],"kind":record["kind"],"state":row["state"],"provenance":"RECORDED_OR_MANIFEST_REFERENCE"})
+    for row in c.execute("SELECT id,name,kind,payload,state FROM project_record WHERE root_id=?",(rid,)):
+        record=json.loads(row["payload"]);ann=record.get("annotation") or {}
+        if aid in ann.get("asset_ids",[]) or any(o.get("path")==a["path"] for o in record.get("observations",[]) if isinstance(o,dict)) or set(ann.get("capability_ids",[]))&{k["id"] for k in caps}:
+            dependencies.append({"id":row["id"],"name":row["name"],"kind":row["kind"],"state":row["state"],"provenance":"RECORDED_OR_MANIFEST_REFERENCE"})
             if len(dependencies)>=limit:break
     return {"dependencies":dependencies,"asset_id":aid,"basis_revision":semantics.revision(s,rid),"capabilities":caps,
             "delta":context(c,rid,aid,a["sha256"],a["path"]),

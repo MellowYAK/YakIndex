@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a26",
+    "status": "candidate",
+    "added": [
+      "Consistent scoped handoff continuation and single-response Markdown export."
+    ],
+    "fixed": [
+      "Workflow root continuity, precise capability lookup, legacy checkpoint compatibility, rollback outcome and backup attachment integrity."
+    ],
+    "changed": [
+      "Continues exact a25 source; schema 22 retained. Local build and deployment separately recorded."
+    ]
+  },
+  {
     "version": "0.1.0a25",
     "status": "candidate",
     "added": [

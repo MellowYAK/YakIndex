@@ -44,17 +44,31 @@ def sanitize(x):
     if isinstance(x,list):return [sanitize(v) for v in x]
     return safe_text(x)
 def token(c,rid,basis):
-    # In addition to source revision, bind pages to append-only semantic and
-    # planning events. Volatile activity is explicitly a fresh observation.
-    rows=[basis]
-    for table in ("future_feature_event","asset_annotation","proposal","analysis_coverage","functional_profile","work_session","source_checkpoint","feature_image","semantic_event","evidence_provenance"):
-        rows.append(tuple(c.execute("SELECT count(*),coalesce(max(rowid),0) FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
-    for table,field in (("future_feature","revision"),("asset_annotation","reviewed_at"),("proposal","reviewed_at"),("work_session","finalized_at"),("analysis_batch","heartbeat_at"),("index_job","finished_at")):
-        rows.append(tuple(c.execute("SELECT count(*),max("+field+") FROM "+table+" WHERE root_id=?",(rid,)).fetchone()))
-    rows.append(tuple(c.execute("SELECT count(*),coalesce(max(e.rowid),0) FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=?",(rid,)).fetchone()))
-    for table,join,field in (("work_session_event","JOIN work_session w ON w.id=x.session_id","w.root_id"),("capability_version","JOIN capability w ON w.id=x.capability_id","w.root_id"),("evidence","JOIN capability_version v ON v.id=x.version_id JOIN capability w ON w.id=v.capability_id","w.root_id")):
-        rows.append(tuple(c.execute("SELECT count(*),coalesce(max(x.rowid),0) FROM "+table+" x "+join+" WHERE "+field+"=?",(rid,)).fetchone()))
-    return hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()
+    """Bind continuation to actual scoped content, excluding request telemetry."""
+    digest=hashlib.sha256()
+    digest.update(str(basis).encode())
+    # Stable queries use explicit order, never raw source bytes or image blobs.
+    for section,(sql,_) in SECTIONS.items():
+        digest.update(section.encode())
+        for row in c.execute(sql,(rid,)):
+            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
+            digest.update(b"\n")
+    for table in ("future_feature","asset_annotation","proposal","analysis_coverage","functional_profile","project_record_annotation","feature_reconciliation"):
+        digest.update(table.encode())
+        for row in c.execute("SELECT * FROM "+table+" WHERE root_id=? ORDER BY rowid",(rid,)):
+            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
+            digest.update(b"\n")
+    for sql in (
+        "SELECT e.* FROM version_event e JOIN capability_version v ON v.id=e.version_id JOIN capability k ON k.id=v.capability_id WHERE k.root_id=? ORDER BY e.rowid",
+        "SELECT w.* FROM work_session_feature w JOIN work_session s ON s.id=w.session_id WHERE s.root_id=? ORDER BY w.session_id,w.feature_id",
+        "SELECT p.* FROM evidence_provenance p WHERE p.root_id=? ORDER BY p.rowid",
+        "SELECT x.* FROM graph_head x WHERE x.root_id=?",
+        "SELECT x.* FROM graph_attempt x WHERE x.root_id=? ORDER BY x.revision",
+    ):
+        for row in c.execute(sql,(rid,)):
+            digest.update(json.dumps(dict(row),sort_keys=True,ensure_ascii=False,separators=(",",":"),default=str).encode("utf-8"))
+            digest.update(b"\n")
+    return digest.hexdigest()
 def version_identity(c,rid,kind):
     r=c.execute("""SELECT p.commit_id,p.observed_at,p.metadata,e.version_id FROM evidence_provenance p JOIN evidence e ON e.id=p.evidence_id WHERE p.root_id=? AND p.kind=? AND e.trust='LOCAL_OBSERVATION' ORDER BY p.rowid DESC LIMIT 1""",(rid,kind)).fetchone()
     if not r:return {"state":"NOT_OBSERVED_FOR_PROJECT"}
@@ -104,7 +118,9 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
     root=dict(s.root(rid));c=s.conn;limit=min(100,max(1,int(limit)));offset=max(0,int(offset))
     if section is not None and section not in SECTIONS:raise ValueError("Invalid handoff section")
     if not section and offset:raise ValueError("Pagination requires section")
-    c.execute("BEGIN")
+    if offset and (expected_revision is None or not expected_token):raise ValueError("HANDOFF_CONTEXT_REQUIRED")
+    own_transaction=not c.in_transaction
+    if own_transaction:c.execute("BEGIN")
     try:
         audit=universal_workflow.status(s,rid,role,limit=4);basis=audit["basis_revision"]
         if expected_revision is not None and expected_revision!=basis:raise ValueError("STALE handoff revision")
@@ -123,8 +139,11 @@ def snapshot(s,rid,role="read",limit=20,offset=0,section=None,expanded=False,exp
         result["folders"]={"items":[{"path":p,"files":n} for p,n in sorted(folders.items())[:limit]],"total":len(folders)}
         selected=[section] if section else list(SECTIONS)
         result["sections"]={k:page(s,rid,k,limit,offset if section else 0,expanded) for k in selected}
-        c.commit();return sanitize(result)
-    except BaseException:c.rollback();raise
+        if own_transaction:c.commit()
+        return sanitize(result)
+    except BaseException:
+        if own_transaction:c.rollback()
+        raise
 
 def markdown(doc):
     # Render the exact same canonical data, including machine keys and refs.

@@ -173,7 +173,7 @@ def entries(s,rid,cid):
     cp=s.conn.execute("SELECT * FROM source_checkpoint WHERE id=? AND root_id=?",(cid,rid)).fetchone()
     if not cp:raise ValueError("Checkpoint outside scope")
     data=dict(cp)
-    ctx=s.conn.execute("SELECT basis,capability_id,feature_id FROM checkpoint_context WHERE checkpoint_id=? AND root_id=?",(cid,rid)).fetchone()
+    ctx=s.conn.execute("SELECT basis,capability_id,feature_id FROM checkpoint_context WHERE checkpoint_id=? AND root_id=?",(cid,rid)).fetchone() if s.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoint_context'").fetchone() else None
     data["context"]=dict(ctx) if ctx else None
     return data,[dict(x) for x in s.conn.execute("SELECT path,sha256,mode FROM checkpoint_file WHERE checkpoint_id=? ORDER BY path",(cid,))]
 def compare(s,rid,cid,paths=None):
@@ -264,6 +264,13 @@ def _restore(s,rid,cid,paths,confirmation):
         for f in reversed(done):
             try:write(c,base,f["path"],f["current_sha256"],f["current_mode"],f["target_sha256"],f["target_mode"])
             except (OSError,ValueError) as err:state="PARTIAL_RECOVERY_REQUIRED";detail+="; "+str(err)
+    # The failing write itself may already have changed the file. Do not report
+    # rollback merely because all previously completed writes were undone.
+    if state=="ROLLED_BACK":
+        for f in changes:
+            try:
+                if inspect_file(base,f["path"])[:2]!=(f["current_sha256"],f["current_mode"]):state="PARTIAL_RECOVERY_REQUIRED"
+            except (OSError,ValueError):state="PARTIAL_RECOVERY_REQUIRED"
     with c:c.execute("UPDATE restore_event SET state=?,updated_at=?,detail=? WHERE id=?",(state,now(),detail,event))
     return {"state":state,"restore_id":event,"safety_checkpoint_id":safety["checkpoint_id"],"detail":detail,"files":[f["path"] for f in changes],"index_refresh_required":True,"runtime_reverification_required":True}
 def events(s,rid):return [dict(r) for r in s.conn.execute("SELECT * FROM restore_event WHERE root_id=? ORDER BY rowid DESC LIMIT 100",(rid,))]

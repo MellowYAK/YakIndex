@@ -2,6 +2,13 @@
 
 Product releases and intermediate development checkpoints. Actual installation dates are recorded on each machine.
 
+## 0.1.0a26 - candidate
+
+- Preserve exact project context across handoff continuation and render Markdown from a single snapshot.
+- Scope capability lookup and workflow input validation.
+- Preserve compatibility with older checkpoints; do not report incomplete restore rollback as successful.
+- Verify evidence attachment identity in backups.
+
 ## 0.1.0a25 - candidate
 
 - Unified project overview and persistent Work Center; explicit connection and evidence state.

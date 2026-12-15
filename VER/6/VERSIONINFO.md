@@ -68,3 +68,7 @@ Source changes only; installed a23 remains unchanged. Schema 21 migration is pen
 
 
 2026-12-15: a25 cloud-source delivery on top of a24. Canonical project overview, scoped JSON/Markdown handoff, explicit import preview, shared native/web/OAuth localization and schema22 request measurement. Source work is separate from built, installed, activated and customer accepted. Owner requested no local PC access, build, deployment or optional acceptance/regression execution at this stage. Preserve the a23 installed preview; build and install only after separate authorization.
+
+## a26 continuity corrections
+
+Base: development/a25-seamless-experience, 773ebab949723d551ab0b05972e46aacaea0c49b. No independent a26 specification was found in existing roadmap; targeted integration repairs implement existing continuity, evidence and localization requirements. Schema remains 22. Build and deployment authorized in the subsequent owner message. Optional acceptance not requested.

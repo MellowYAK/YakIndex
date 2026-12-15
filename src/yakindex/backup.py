@@ -73,9 +73,10 @@ def export(s):
 
 def verify(folder):
     folder=Path(folder)
-    manifest=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+    folder=folder.resolve(strict=True)
+    manifest=json.loads(checked_file(folder,"manifest.json").read_text(encoding="utf-8"))
     if manifest["format"] not in {1,2} or manifest["database"]!="index.sqlite3":raise ValueError("BACKUP_FORMAT")
-    db=folder/"index.sqlite3"
+    db=checked_file(folder,"index.sqlite3")
     with db.open("rb") as f:
         if hashlib.file_digest(f,"sha256").hexdigest()!=manifest["database_sha256"]:raise ValueError("BACKUP_DATABASE_HASH")
     c=sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)
@@ -92,7 +93,8 @@ def verify(folder):
             if name in names:raise ValueError("BACKUP_ATTACHMENT_DUPLICATE")
             names.add(name)
             if not (name in {"index.sqlite3.mcp-config.json","index.sqlite3.ports.json","index.sqlite3.oauth.sqlite3","index.sqlite3.ui-preferences.json"} or (name.startswith("evidence/") and len(name)==len("evidence/")+64+4 and name.endswith(".bin"))):raise ValueError("BACKUP_ATTACHMENT_INVALID")
-            if file_hash(checked_file(folder.resolve(strict=True),name))!=item["sha256"]:raise ValueError("BACKUP_ATTACHMENT_HASH")
+            if name.startswith("evidence/") and name[9:-4]!=item["sha256"]:raise ValueError("BACKUP_EVIDENCE_HASH")
+            if file_hash(checked_file(folder,name))!=item["sha256"]:raise ValueError("BACKUP_ATTACHMENT_HASH")
         if manifest["format"]==2:
             expected={"evidence/"+r[0]+".bin" for r in c.execute("SELECT DISTINCT artifact_sha256 FROM evidence WHERE trust='LOCAL_CHECK' AND artifact_sha256 IS NOT NULL")}
             if not expected<=names:raise ValueError("BACKUP_ATTACHMENT_MISSING")

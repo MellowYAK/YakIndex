@@ -18,6 +18,7 @@ def event(s,wid,kind,basis,refs):
     s.conn.execute("INSERT INTO work_session_event VALUES(?,?,?,?,?,?,?)",(uid(),wid,current_request.get(),kind,basis,now(),json.dumps(refs,sort_keys=True)))
 def start(s,rid,role,limit=4,request_key=None,defer=False,job_id=None,workflow_id=None,feature_id=None):
     s.root(rid)
+    if type(limit) is not int or not 1<=limit<=8:raise ValueError("limit must be 1..8")
     if RANK[role]<1:raise ValueError("Operation outside granted role")
     if request_key is not None and (not isinstance(request_key,str) or not request_key.strip() or len(request_key)>200):raise ValueError("Invalid request key")
     c=s.conn
@@ -53,6 +54,7 @@ def start(s,rid,role,limit=4,request_key=None,defer=False,job_id=None,workflow_i
     return {**result,**status(s,rid,role,w["id"],limit)}
 def status(s,rid,role,wid=None,limit=4):
     s.root(rid)
+    if type(limit) is not int or not 1<=limit<=8:raise ValueError("limit must be 1..8")
     if wid:w=row(s,rid,wid)
     else:
         r=s.conn.execute("SELECT * FROM work_session WHERE root_id=? ORDER BY rowid DESC LIMIT 1",(rid,)).fetchone()
@@ -84,6 +86,7 @@ def status(s,rid,role,wid=None,limit=4):
     if w and not action and state=="INDEXED_SCOPE_REVIEWED":state="READY_TO_FINALIZE"
     if w and w["finalized_at"]:
         state="COMPLETE" if w["final_basis"]==basis and state=="READY_TO_FINALIZE" else "STALE"
+        if state=="COMPLETE":action=None
     if state=="READY_TO_FINALIZE":action={"operation":"work_finalize","arguments":{"root_id":rid,"workflow_id":w["id"],"expected_revision":basis},"required_role":"review"}
     allowed=bool(action and RANK[role]>=RANK.get(action["required_role"],99))
     return {**audit,"workflow_id":w["id"] if w else None,"state":state,"basis":basis,"request_id":current_request.get(),"role":role,"can_continue":allowed,"blocker":None if allowed or state=="COMPLETE" else ("ROLE_REQUIRED" if action else state),"next_action":action,"refs":{"job_id":w["job_id"] if w else None},"ledger_gaps":{"missing_versions":missing,"stale_versions":stale},"session":w,"linked_features":features,"result_code":"OK"}
