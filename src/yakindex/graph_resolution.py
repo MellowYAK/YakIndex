@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from . import syntax_delta
 from .inventory import language
 
-VERSION="endpoint-resolution-v2"
+VERSION="endpoint-resolution-v3"
 def key(v):return re.sub(r"[^a-z0-9_]+","_",str(v).casefold()).strip("_")
 def ident(kind,value):return "resolved:"+kind+":"+hashlib.sha256(value.encode()).hexdigest()[:32]
 def location(e):
@@ -42,9 +42,29 @@ def resolve(c,rid,snapshot,included,nodes,edges):
                         for x in n.names:
                             result.append({"start":n.lineno,"end":n.end_lineno,"module":x.name,"level":0,"symbol":None,"names":[x.name,x.name.split(".")[0],x.asname or x.name]})
                     elif isinstance(n,ast.ImportFrom):
+                        mod=n.module or ""
+                        if mod:
+                            result.append({"start":n.lineno,"end":n.end_lineno,"module":mod,"level":n.level,"symbol":None,"module_reference":True,"names":[mod,"."*n.level+mod]})
                         for x in n.names:
                             mod=n.module or "";full=(mod+"." if mod else "")+x.name
                             result.append({"start":n.lineno,"end":n.end_lineno,"module":mod,"level":n.level,"symbol":x.name,"names":[mod,full,x.name,x.asname or x.name,"."*n.level+mod]})
+            elif language(path)=="C#":
+                from tree_sitter import Parser
+                spec=syntax_delta.grammar_spec(path)
+                if spec:
+                    _,module,entry=spec;tree=Parser(syntax_delta.grammar(module,entry)).parse(data)
+                    if not tree.root_node.has_error:
+                        stack=[tree.root_node]
+                        while stack:
+                            n=stack.pop()
+                            if n.type=="using_directive":
+                                value=data[n.start_byte:n.end_byte].decode("utf-8")
+                                # Namespace imports only; aliases/static imports remain unresolved.
+                                match=re.fullmatch(r"\s*(?:global\s+)?using\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;",value)
+                                if match:
+                                    name=match.group(1)
+                                    result.append({"start":n.start_point.row+1,"end":n.end_point.row+1,"module":name,"level":0,"symbol":None,"names":[name]})
+                            stack.extend(n.named_children)
             elif language(path) in {"JavaScript","TypeScript"}:
                 from tree_sitter import Parser
                 spec=syntax_delta.grammar_spec(path)
@@ -100,10 +120,16 @@ def resolve(c,rid,snapshot,included,nodes,edges):
     def resolve_import(e,raw,path):
         line=location(e)
         candidates=[r for r in read_imports(path) if line is not None and r["start"]<=line<=r["end"] and key(raw) in {key(x) for x in r["names"] if x}]
+        # A from-import extractor often emits one edge to the module, not each member.
+        module_candidates=[r for r in candidates if r.get("module_reference") and key(raw)==key(r["module"])]
+        if module_candidates:candidates=module_candidates
         unique={json.dumps(x,sort_keys=True):x for x in candidates}
         if len(unique)!=1:
             return None,("AMBIGUOUS_IMPORT" if unique else "IMPORT_BINDING_UNRESOLVED"),{}
-        rec=next(iter(unique.values()));matches=module_paths(path,rec);mod=rec["module"]
+        rec=next(iter(unique.values()))
+        return resolve_record(path,rec)
+    def resolve_record(path,rec):
+        matches=module_paths(path,rec);mod=rec["module"]
         evidence={"source_file":path,"start":rec["start"],"end":rec["end"],"module":mod,"symbol":rec["symbol"],"relative_level":rec["level"]}
         if len(matches)==1:
             n,reason=local_node(matches[0],rec["symbol"])
@@ -120,6 +146,10 @@ def resolve(c,rid,snapshot,included,nodes,edges):
             if mod.startswith("node:"):
                 return add_node("external_module","node:"+mod,mod,ecosystem="node",module=mod),"EXPLICIT_RUNTIME_MODULE",evidence
             parts=mod.split("/");pkg="/".join(parts[:2]) if mod.startswith("@") else parts[0];eco="npm"
+        elif lang=="C#":
+            # A using directive proves a declared namespace reference, not assembly
+            # availability or the runtime binding of any member.
+            return add_node("declared_namespace","csharp:"+mod,mod,ecosystem="dotnet",module=mod),"DECLARED_NAMESPACE",evidence
         else:return None,"IMPORT_BINDING_UNRESOLVED",evidence
         found=by_package.get((eco,key(pkg)),[])
         if eco=="npm":
@@ -161,6 +191,55 @@ def resolve(c,rid,snapshot,included,nodes,edges):
         found=[n for n in by_path[path] if n.get("label")==name or n.get("label","").endswith("."+name)]
         if len(found)!=1:return None,None,{"candidate_node_ids":[x["id"] for x in found[:50]],"candidate_count":len(found)}
         return found[0]["id"],"PYTHON_LEXICAL_MODULE_BINDING",{"source_file":path,"call_line":calls[0].lineno,"declaration_line":decl.lineno,"symbol":name,"binding":"UNIQUE_UNSHADOWED_MODULE_FUNCTION"}
+    def imported_call(e,raw,path):
+        if language(path)!="Python" or location(e) is None:return None,None,{}
+        if path not in call_trees:
+            try:
+                data=(snapshot/path).read_bytes()
+                call_trees[path]=ast.parse(data) if len(data)<=2_000_000 else None
+            except (OSError,SyntaxError,ValueError,UnicodeError,RecursionError):call_trees[path]=None
+        tree=call_trees[path]
+        if tree is None:return None,None,{}
+        line=location(e);calls=[]
+        for n in ast.walk(tree):
+            if not isinstance(n,ast.Call) or not n.lineno<=line<=n.end_lineno:continue
+            f=n.func;parts=[]
+            while isinstance(f,ast.Attribute):parts.insert(0,f.attr);f=f.value
+            if not isinstance(f,ast.Name):continue
+            base=f.id;full=".".join([base,*parts])
+            if key(raw) not in {key(base),key(full)}:continue
+            calls.append((base,parts,n.lineno,n.end_lineno,full))
+        if not calls or len({x[0] for x in calls})!=1:return None,None,{}
+        base=calls[0][0]
+        if key(raw)!=key(base) and len({x[4] for x in calls})!=1:return None,None,{}
+        bindings=[]
+        for n in tree.body:
+            if not isinstance(n,(ast.Import,ast.ImportFrom)) or n.lineno>=line:continue
+            for alias in n.names:
+                bound=alias.asname or (alias.name.split(".")[0] if isinstance(n,ast.Import) else alias.name)
+                if bound!=base:continue
+                if isinstance(n,ast.Import):
+                    # import a.b without alias binds a, not a.b.
+                    mod=alias.name if alias.asname else alias.name.split(".")[0]
+                    rec={"module":mod,"symbol":None,"level":0,"start":n.lineno,"end":n.end_lineno}
+                else:rec={"module":n.module or "","symbol":alias.name,"level":n.level,"start":n.lineno,"end":n.end_lineno}
+                bindings.append((n,alias,rec))
+        if len(bindings)!=1:return None,None,{}
+        imp,alias,rec=bindings[0]
+        for n in ast.walk(tree):
+            if isinstance(n,ast.Name) and n.id==base and isinstance(n.ctx,(ast.Store,ast.Del)):return None,None,{}
+            if isinstance(n,ast.arg) and n.arg==base:return None,None,{}
+            if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and n.name==base:return None,None,{}
+            if isinstance(n,ast.alias) and n is not alias and (n.name=="*" or (n.asname or n.name.split(".")[0])==base):return None,None,{}
+            if isinstance(n,(ast.ExceptHandler,ast.MatchAs,ast.MatchStar)) and n.name==base:return None,None,{}
+            if isinstance(n,ast.MatchMapping) and n.rest==base:return None,None,{}
+            if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in {"exec","eval","globals","locals"}:return None,None,{}
+        # A qualified extractor endpoint is not equivalent to a module reference.
+        # Only resolve a raw module/binding endpoint, retain specific methods as gaps.
+        if key(raw)!=key(base):return None,None,{}
+        target,reason,evidence=resolve_record(path,rec)
+        if not target:return None,None,evidence
+        return target,"PYTHON_IMPORTED_BINDING",{**evidence,"binding":base,"call_expressions":sorted({x[4] for x in calls})[:50],"call_line":line,"reference_reason":reason,"granularity":"IMPORT_BINDING_NOT_METHOD"}
     for e in edges:
         resolution={}
         for side in ("source","target"):
@@ -169,10 +248,13 @@ def resolve(c,rid,snapshot,included,nodes,edges):
             original+=1;path=e.get("source_file") or (node_by_id.get(e["source"]) or {}).get("source_file") or ""
             n=None;details={"source_file":path,"source_location":e.get("source_location")}
             relation=str(e.get("relation","")).lower()
-            if side=="target" and relation in {"imports","import"} and path in paths:
+            if side=="target" and relation in {"imports","import","imports_from"} and path in paths:
                 n,reason,details=resolve_import(e,raw,path)
             elif side=="target" and relation in {"calls","call","invokes","uses"}:
-                if path in paths:n,reason,binding=python_local_call(e,raw,path)
+                if path in paths:
+                    n,reason,binding=python_local_call(e,raw,path)
+                    if not n:
+                        n,reason,extra=imported_call(e,raw,path);binding.update(extra)
                 else:binding={}
                 details.update(binding)
                 if not n:

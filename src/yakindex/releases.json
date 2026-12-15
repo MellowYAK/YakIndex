@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0a28",
+    "status": "candidate",
+    "added": [
+      "HTML, CSS and Batch grammar adapters; incremental prior semantic review lookup in GUI and MCP."
+    ],
+    "fixed": [
+      "Handle imports_from, explicit Python imported-binding calls and C# declared namespaces without asserting method dispatch; preserve original semantic content until translation is reviewed."
+    ],
+    "changed": [
+      "Schema 25 retained; parser identities of unchanged supported languages and existing review history preserved. Actual build, activation and acceptance remain separate."
+    ]
+  },
+  {
     "version": "0.1.0a27",
     "status": "candidate",
     "added": [

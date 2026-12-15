@@ -15,6 +15,7 @@ GRAMMARS={
     "Julia":("julia","language"),"Scala":("scala","language"),"Elixir":("elixir","language"),
     "Fortran":("fortran","language"),"Zig":("zig","language"),"Groovy":("groovy","language"),
     "Verilog":("verilog","language"),
+    "HTML":("html","language"),"CSS":("css","language"),"Batch":("batch","language"),
 }
 DECLARATIONS=frozenset("""
 function_definition function_declaration function_item function_signature_item
@@ -52,6 +53,7 @@ def grammar_spec(path):
     ext=Path(path).suffix.lower()
     if lang=="TypeScript" and ext==".tsx":spec=("typescript","language_tsx")
     if lang=="Shell" and ext in {".fish",".zsh"}:return None
+    if lang=="CSS" and ext!=".css":return None
     if lang=="C" and ext==".h":lang="C/C++ header";spec=("cpp","language")
     if lang=="Objective-C" and ext==".mm":return None
     if not spec:return None

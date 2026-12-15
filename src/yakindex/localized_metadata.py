@@ -96,7 +96,10 @@ def get(c,rid,kind,ident,preferred="en"):
         counts={r["kind"]:r["n"] for r in c.execute("SELECT u.kind,count(*) AS n FROM deep_head h JOIN deep_snapshot d ON d.id=h.snapshot_id JOIN deep_unit u ON u.snapshot_id=d.id WHERE h.root_id=? AND h.asset_id=? AND d.sha256=? AND d.path=? GROUP BY u.kind",(rid,ident,ctx["sha256"],ctx["path"]))}
     loc=reviewed(c,rid,kind,ident,basis,profile)
     missing=sorted(LANGS-set(loc))
-    for lang in missing:loc[lang]=generated(c,rid,kind,ctx,original,lang,counts)
+    for lang in missing:
+        if original["description"]:
+            loc[lang]={**original,"state":"TRANSLATION_REQUIRED","provenance":"ORIGINAL_SEMANTIC_CONTENT"}
+        else:loc[lang]=generated(c,rid,kind,ctx,original,lang,counts)
     return {"target_kind":kind,"target_id":ident,"basis":basis,"original":original,"context":ctx,"localized":loc,"missing_languages":missing,"preferred_language":preferred if preferred in LANGS else "en"}
 
 def present(s,rid,kind,ident):return get(s.conn,rid,kind,ident,preferences.language(s.db))["localized"]

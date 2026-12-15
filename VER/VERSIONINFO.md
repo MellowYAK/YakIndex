@@ -1,3 +1,10 @@
+## 0.1.0a28 — Incremental semantic index
+
+- Add HTML, CSS and Batch grammar adapters to the locked dependency set.
+- Resolve exact import/from-import and imported-binding references, plus declared C# namespaces, without claiming runtime dispatch.
+- Preserve original semantic metadata while translations are missing; expose exact prior unit fingerprints as review suggestions in GUI and MCP.
+- Schema 25 retained. Source review, build, deployment and customer acceptance remain distinct.
+
 # YakIndex 0.1.0a27 — deep semantic index candidate
 
 Source branch: development/a27-deep-semantic-index. Schema: 25 (deep review, localized metadata and source location history). Actual build/activation identity is recorded by the release manifest; runtime and customer acceptance are not inferred. Prior version documentation follows.

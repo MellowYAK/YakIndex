@@ -246,6 +246,19 @@ def listing(s,rid,asset_id=None,pending=True,limit=50,offset=0,kind=None,query=N
         v=dict(r);v["review"]=json.loads(v["review"]) if v["review"] else None;v["title_key"]="deepKind_"+v["kind"];v["tag_keys"]=[v["title_key"]];items.append(v)
     from .semantics import revision
     return {"basis_revision":revision(s,rid),"items":items[:limit],"next_cursor":offset+limit if len(items)>limit else None,"coverage":report(c,rid,5)}
+def prior_reviews(s,rid,unit_id):
+    """Find exact unit fingerprint matches in prior snapshots of the same asset.
+    Context may have changed, so this is a review suggestion, never current proof.
+    """
+    s.root(rid);c=s.conn
+    unit=c.execute("SELECT u.*,d.asset_id,d.sha256,d.path FROM deep_unit u JOIN deep_snapshot d ON d.id=u.snapshot_id WHERE d.root_id=? AND u.id=?",(rid,unit_id)).fetchone()
+    if not unit:raise ValueError("Review unit outside scope")
+    rows=c.execute("""SELECT d.sha256,d.path,d.parser,u.id,u.start_line,u.end_line,r.id AS review_id,r.classification,r.payload
+        FROM deep_snapshot d JOIN deep_unit u ON u.snapshot_id=d.id
+        JOIN deep_review_event r ON r.rowid=(SELECT max(e.rowid) FROM deep_review_event e WHERE e.unit_id=u.id)
+        WHERE d.root_id=? AND d.asset_id=? AND d.id<>? AND u.fingerprint=? AND u.kind=? AND u.syntax_kind=? AND u.name=? AND u.branch_role=?
+        ORDER BY r.rowid DESC LIMIT 10""",(rid,unit["asset_id"],unit["snapshot_id"],unit["fingerprint"],unit["kind"],unit["syntax_kind"],unit["name"],unit["branch_role"]))
+    return {"unit_id":unit_id,"items":[{**dict(r),"payload":json.loads(r["payload"]),"state":"REVIEW_REQUIRED"} for r in rows],"runtime_verification":"NOT_INFERRED"}
 def validate_locale(value):
     if not isinstance(value,dict) or set(value)-{"title","description","tags","aliases"}:raise ValueError("INVALID_LOCALIZED_METADATA")
     out={}

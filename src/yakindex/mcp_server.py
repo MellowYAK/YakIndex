@@ -165,6 +165,11 @@ def build(access):
         """List current hash-bound function, branch and syntax review units."""
         return access.call("review_units_list",root_id,asset_id=asset_id,pending=pending,limit=limit,offset=offset,kind=kind,query=query)
     @register()
+    def yakindex_review_unit_prior(root_id:str,unit_id:str)->dict:
+        """Prior fingerprint-matched reviews; must review the current source before reusing."""
+        return access.call("review_unit_prior",root_id,unit_id=unit_id)
+
+    @register()
     def yakindex_review_units_submit(root_id:str,expected_revision:int,items:list[dict],actor:str="authorized-reviewer")->dict:
         """Record individual localized source reviews with current source and capability references."""
         return access.call("review_units_submit",root_id,expected_revision=expected_revision,items=items,actor=actor)

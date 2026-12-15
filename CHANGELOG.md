@@ -1,3 +1,10 @@
+## 0.1.0a28 — Incremental semantic index
+
+- Add HTML, CSS and Batch grammar adapters to the locked dependency set.
+- Resolve exact import/from-import and imported-binding references, plus declared C# namespaces, without claiming runtime dispatch.
+- Preserve original semantic metadata while translations are missing; expose exact prior unit fingerprints as review suggestions in GUI and MCP.
+- Schema 25 retained. Source review, build, deployment and customer acceptance remain distinct.
+
 ## 0.1.0a27 — Deep semantic index candidate
 
 - Deep source review with bounded range reads, configurable parser limits and explicit uncertainty.
